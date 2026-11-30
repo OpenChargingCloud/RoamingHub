@@ -21,6 +21,8 @@ using System.Diagnostics.CodeAnalysis;
 
 using Newtonsoft.Json.Linq;
 
+using cloud.charging.open.protocols.WWCP.Node.Configuration;
+
 #endregion
 
 namespace cloud.charging.open.RoamingHub.Configuration
@@ -47,9 +49,10 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// <param name="OCPI">Who this hub is when it speaks OCPI, and which versions of it it speaks.</param>
     /// <param name="DatexII">Which roaming networks this hub publishes as DATEX II, to be pulled and pushed to the Mobilithek.</param>
     /// <param name="POI">What the histories of the roaming networks keep in their stores, whether the commits they drop are archived, and whose runtime status the accounts of which roles may set.</param>
-    public sealed record RoamingHubConfiguration(OCPIConfiguration?     OCPI      = null,
-                                                 DatexIIConfiguration?  DatexII   = null,
-                                                 POIConfiguration?      POI       = null)
+    public sealed record RoamingHubConfiguration(OCPIConfiguration?           OCPI              = null,
+                                                 DatexIIConfiguration?        DatexII           = null,
+                                                 POIConfiguration?            POI               = null,
+                                                 MessageServerConfiguration?  WebSocketServer   = null)
     {
 
         #region Properties
@@ -58,7 +61,7 @@ namespace cloud.charging.open.RoamingHub.Configuration
         /// Whether the document says anything this hub reads itself.
         /// </summary>
         public Boolean IsEmpty
-            => OCPI is null && DatexII is null && POI is null;
+            => OCPI is null && DatexII is null && POI is null && WebSocketServer is null;
 
         #endregion
 
@@ -140,7 +143,27 @@ namespace cloud.charging.open.RoamingHub.Configuration
 
             #endregion
 
-            Configuration = new RoamingHubConfiguration(ocpi, datexII, poi);
+            #region The WebSocket server of OCPI
+
+            MessageServerConfiguration? webSocketServer = null;
+
+            if (JSON[MessageServerConfiguration.DefaultSectionName] is JToken webSocketServerToken && webSocketServerToken.Type != JTokenType.Null)
+            {
+
+                if (webSocketServerToken is not JObject webSocketServerJSON)
+                {
+                    Error = $"'{MessageServerConfiguration.DefaultSectionName}' must be a JSON object.";
+                    return false;
+                }
+
+                if (!MessageServerConfiguration.TryParse(webSocketServerJSON, MessageServerConfiguration.DefaultSectionName, out webSocketServer, out Error))
+                    return false;
+
+            }
+
+            #endregion
+
+            Configuration = new RoamingHubConfiguration(ocpi, datexII, poi, webSocketServer);
             return true;
 
         }
@@ -166,6 +189,9 @@ namespace cloud.charging.open.RoamingHub.Configuration
             if (POI is not null)
                 json.Add(POIConfiguration.SectionName, POI.ToJSON());
 
+            if (WebSocketServer is not null)
+                json.Add(MessageServerConfiguration.DefaultSectionName, WebSocketServer.ToJSON());
+
             return json;
 
         }
@@ -178,7 +204,7 @@ namespace cloud.charging.open.RoamingHub.Configuration
 
             => IsEmpty
                    ? "nothing configured"
-                   : String.Join("; ", new Object?[] { OCPI, DatexII, POI }.OfType<Object>());
+                   : String.Join("; ", new Object?[] { OCPI, DatexII, POI, WebSocketServer }.OfType<Object>());
 
         #endregion
 

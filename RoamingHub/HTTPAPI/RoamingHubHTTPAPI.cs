@@ -109,6 +109,10 @@ namespace cloud.charging.open.RoamingHub
             RegisterTrafficRoutes();
             RegisterPOIRoutes();
 
+            // The roaming partners that connect over a WebSocket or SSH: their
+            // connections and logins; see RoamingHubHTTPAPI.Partners.cs.
+            RegisterPartnerRoutes();
+
         }
 
         #endregion

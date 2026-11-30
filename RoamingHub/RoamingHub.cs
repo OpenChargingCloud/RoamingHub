@@ -297,6 +297,7 @@ namespace cloud.charging.open.RoamingHub
                    Frontend:           Frontend ?? new EmbeddedContentSource(HTTPRoot, typeof(RoamingHub).Assembly),
                    CertificatesPath:   CertificatesPath,
                    CertificateKinds:   CertificateKinds,
+                   CertificateListeners: [ WebSocketListener ],
                    Log:                Log,
                    LogToConsole:       LogToConsole,
                    ConsoleLogLevel:    ConsoleLogLevel,
@@ -420,6 +421,15 @@ namespace cloud.charging.open.RoamingHub
 
             // After the points of interest, whose roaming networks they publish: see RoamingHub.DatexII.cs.
             BuildDatexII(configuration.DatexII);
+
+            #endregion
+
+            #region The roaming partners that connect over a WebSocket or over SSH
+
+            // After OCPI, because the versions its servers speak are the ones
+            // this hub speaks; nothing listens yet - the node starts it once its
+            // web interface listens. See RoamingHub.Partners.cs.
+            BuildPartners(configuration.WebSocketServer);
 
             #endregion
 

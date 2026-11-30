@@ -243,7 +243,7 @@ namespace cloud.charging.open.RoamingHub.Tests
                 Assert.That(roamingHub.Roles,             Is.EqualTo(new[] { "viewer", "support", "hub", WWCPNode.AdminRole.ToString() }));
                 Assert.That(roamingHub.Access.Resources,  Is.EqualTo(new[] { "configuration", "dns", "nts", "certificates", "ssh", "log",
                                                                               "node", "reset", "reset-immediate", "state", "firmware", "signatures",
-                                                                              "peers", "traffic", "poi", "poi-status" }));
+                                                                              "peers", "traffic", "poi", "poi-status", "partners" }));
             });
 
         }
@@ -265,6 +265,8 @@ namespace cloud.charging.open.RoamingHub.Tests
         [TestCase("viewer",       "nts:read",           true)]
         [TestCase("viewer",       "certificates:read",  true)]
         [TestCase("viewer",       "peers:read",         true)]
+        [TestCase("viewer",       "partners:read",      true)]
+        [TestCase("viewer",       "partners:edit",      false)]
         [TestCase("viewer",       "log:read",           true)]
         [TestCase("viewer",       "traffic:read",       false)]
         [TestCase("viewer",       "dns:edit",           false)]
@@ -282,6 +284,8 @@ namespace cloud.charging.open.RoamingHub.Tests
         [TestCase("hub",          "nts:run",            true)]
         [TestCase("hub",          "traffic:read",       true)]
         [TestCase("hub",          "peers:read",         true)]
+        [TestCase("hub",          "partners:read",      true)]
+        [TestCase("hub",          "partners:edit",      false)]
         [TestCase("hub",          "log:read",           true)]
         [TestCase("hub",          "peers:edit",         false)]
         [TestCase("hub",          "peers:run",          false)]
@@ -294,6 +298,7 @@ namespace cloud.charging.open.RoamingHub.Tests
         [TestCase("hub",          "reset:run",          false)]
 
         [TestCase("systemadmin",  "peers:edit",         true)]
+        [TestCase("systemadmin",  "partners:edit",      true)]
         [TestCase("systemadmin",  "peers:run",          true)]
         [TestCase("systemadmin",  "certificates:edit",  true)]
         [TestCase("systemadmin",  "traffic:read",       true)]
@@ -308,6 +313,7 @@ namespace cloud.charging.open.RoamingHub.Tests
         [TestCase("support",      "configuration:read", false)]
         [TestCase("support",      "log:read",           false)]
         [TestCase("support",      "peers:read",         false)]
+        [TestCase("support",      "partners:read",      false)]
         [TestCase("support",      "traffic:read",       false)]
         public void EachRoleMayDoWhatItAlwaysMayDo(String Role, String Permission, Boolean Allowed)
         {

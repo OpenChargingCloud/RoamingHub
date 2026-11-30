@@ -16,6 +16,43 @@ import { poiEntityPages }         from './pages/poiEntities';
 import { trafficPage }            from './pages/traffic';
 import { traffic }                from './traffic/store';
 
+import { messageServerPage }    from '@node/connecting/pages/messageServer';
+import { connectionsPage }      from '@node/connecting/pages/connections';
+import { clientTrustPage }      from '@node/connecting/pages/clientTrust';
+import { webSocketLoginsPage }  from '@node/connecting/pages/webSocketLogins';
+import { setConnectionsResource, setLoginServer, setNodeNoun, setNodeTraits, setStationsResource } from '@node/connecting/settings';
+
+// The roaming partners - CPOs and EMSPs - connect over a WebSocket or SSH to
+// the WebSocket server of OCPI, and this hub connects to partners. A partner
+// that connects is written down twice, as everybody who connects to a node
+// is: as a connection of the type "CPO" or "EMSP", which lets it in, and as a
+// login, which says what it signs in with. Both are drawn by the pages every
+// node with a WebSocket server draws them with - WWCP_Node's connecting/ -,
+// told here that they are a hub's: below "/configuration/ocpi-server", at the
+// resource "partners", as an EMSP has them, and of roaming partners, which
+// speak OCPI and know nothing of OCPP's security profiles.
+setConnectionsResource('partners');
+setStationsResource('partners');
+setNodeNoun('roaming hub');
+setNodeTraits({ oneNodePerOCPPVersion: false, isConnectedTo: true, connectsDown: false,
+                examples: { description: 'CPO 01, a roaming partner', url: 'wss://hub.example.org:2357/cpo-01' } });
+setLoginServer({
+    root:              '/configuration/ocpi-server',
+    page:              '/configuration/ocpi-server',
+    loginsPage:        '/configuration/ocpi-server/logins',
+    trustPage:         '/configuration/ocpi-server/trust',
+    login:             'roaming partner',
+    logins:            'roaming partners',
+    who:               'a CPO or an EMSP, a roaming partner of this hub',
+    example:           'cpo-01',
+    describedAs:       'CPO 01',
+    protocol:          'OCPI',
+    icon:              'fa-tower-broadcast',
+    securityProfiles:  false,
+    sshChannels:       false,
+    allowedOf:         Server => (Server as { configuration?: { clientAuthentication?: ('httpAuthWithoutTLS' | 'httpAuthOverTLS' | 'tlsClientCertificate')[] } }).configuration?.clientAuthentication ?? []
+});
+
 // What a hub has pages for beside what every node has: the traffic between its
 // peers, and the peers themselves. The sign-in, the log, the name servers, the
 // time servers, the certificate store, the frame and following the log while
@@ -53,7 +90,13 @@ startNode({
             // section says "tls": { "certificate": "store" } (POI3-ISSUES.md S13).
             nodeMenu.serverIdentities,
             { path: '/configuration/ocpi',          label: 'OCPI',   icon: 'fa-plug',       permission: [ 'configuration:read' ] },
-            { path: '/configuration/ocpi/partners',  label: 'Peers',  icon: 'fa-handshake',  permission: [ 'peers:read' ]         }
+            { path: '/configuration/ocpi/partners',  label: 'Peers',  icon: 'fa-handshake',  permission: [ 'peers:read' ]         },
+            // Who may connect as a roaming partner over a WebSocket or SSH, and
+            // with what - and whom this hub connects to.
+            { path: '/configuration/ocpi-server',         label: 'Partners that connect',  icon: 'fa-tower-broadcast',  permission: [ 'partners:read' ]     },
+            { path: '/configuration/ocpi-server/logins',  label: 'WebSocket logins',       icon: 'fa-users-gear',       permission: [ 'partners:read' ]     },
+            { path: '/configuration/ocpi-server/trust',   label: 'Accepted chains',        icon: 'fa-user-shield',      permission: [ 'certificates:read' ] },
+            { path: '/configuration/connections',         label: 'Connections',            icon: 'fa-network-wired',    permission: [ 'partners:read' ]     }
         ]),
         nodeMenu.logs,
         // Last, so that "/" still opens what somebody signed in looks after. Open to
@@ -70,7 +113,12 @@ startNode({
         // The path stays "partners" - it is what the JSON API calls them, and
         // what the other four components call the same page. Only the word on
         // the screen is "peers", because that is what they are to a hub.
-        '/configuration/ocpi/partners':   peersPage
+        '/configuration/ocpi/partners':   peersPage,
+
+        '/configuration/ocpi-server':         messageServerPage,
+        '/configuration/ocpi-server/logins':  webSocketLoginsPage,
+        '/configuration/ocpi-server/trust':   clientTrustPage,
+        '/configuration/connections':         connectionsPage
 
     },
 

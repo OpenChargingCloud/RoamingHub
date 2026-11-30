@@ -108,9 +108,18 @@ namespace cloud.charging.open.RoamingHub
         public const String  POIStatus  = "poi-status";
 
         /// <summary>
+        /// The roaming partners that connect to this hub over a WebSocket or SSH,
+        /// to speak OCPI over it rather than over HTTP, and the ones it connects
+        /// to: read, who may connect, with what, and who is connected; edited, a
+        /// partner let in, changed or shut out - its connection, its login and
+        /// the chains its certificate may lead to. See RoamingHub.Partners.cs.
+        /// </summary>
+        public const String  Partners   = "partners";
+
+        /// <summary>
         /// All four.
         /// </summary>
-        public static readonly IReadOnlyList<String>  Resources = [ Peers, Traffic, POI, POIStatus ];
+        public static readonly IReadOnlyList<String>  Resources = [ Peers, Traffic, POI, POIStatus, Partners ];
 
         #endregion
 
@@ -128,7 +137,8 @@ namespace cloud.charging.open.RoamingHub
                                                       Permission.Read(NodeResources.Certificates),
                                                       Permission.Read(NodeResources.Log),
                                                       Permission.Read(NodeResources.State),
-                                                      Permission.Read(Peers) ],
+                                                      Permission.Read(Peers),
+                                                      Permission.Read(Partners) ],
                                                     "looks at the hub and its peers, and not at their traffic");
 
         /// <summary>
@@ -156,6 +166,7 @@ namespace cloud.charging.open.RoamingHub
                                                       Permission.Read(NodeResources.Log),
                                                       Permission.Read(NodeResources.State),
                                                       Permission.Read(Peers),
+                                                      Permission.Read(Partners),
                                                       Permission.Read(Traffic) ],
                                                     "runs the hub: its name and time servers, and what goes between the peers");
 

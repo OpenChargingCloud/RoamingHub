@@ -1086,6 +1086,47 @@ line for every network it names - where it is pulled and where it is pushed
 to, or that it is not made yet.
 
 
+## The roaming partners over a WebSocket or SSH
+
+Beside OCPI over HTTP, at the web interface's port, a partner - a CPO or an
+EMSP - may connect to the hub over a WebSocket or over SSH and speak OCPI
+there: the subprotocols `ocpi2.1.1`, `ocpi2.2.1` and `ocpi2.3.0` (each with a
+`...cbor` form), and the SSH subsystem `ocpi@open.charging.cloud` of the
+node's SSH server. `RoamingHub.Partners.cs` gives the hub the node's message
+server of OCPI (`MessageServer` of WWCP_Node, as an EMSP has it): one
+WebSocket server per version this hub speaks, on a port of its own, and the
+connections the hub makes to partners the same ways. For now the line is
+held, and nothing goes over it: what OCPI says over it is what comes next.
+
+```json
+"webSocketServer": {
+    "enabled":               true,
+    "address":               "0.0.0.0",
+    "port":                  2357,
+    "clientAuthentication":  [ "httpAuthOverTLS", "tlsClientCertificate" ],
+    "ssh":                   { "enabled": true }
+}
+```
+
+Switched off unless the section says otherwise, as it opens a port to a
+network rather than reaching out to one; port 2357 where it names none, beside
+the web interface's 2356. Over TLS the port presents the TLS server identity
+of the listener `ocpi` in the certificate store.
+
+**A partner is written down twice**, as everybody who connects to a node is:
+as a connection of the type `CPO` or `EMSP`, of the version of OCPI it
+speaks - one the other end makes, which lets it in, or one this hub makes -,
+and as a WebSocket login, which says what it signs in with: a password, a
+one-time password, a TLS client certificate of an accepted chain or the key
+pin of one, and over SSH a password, a one-time password or an SSH key.
+Nothing that is not written down gets in, and a partner of one version gets in
+at the server of that version and over no other subprotocol. The pages are
+every node's: Partners that connect, WebSocket logins, Accepted chains and
+Connections below Configuration, at `/api/v1/configuration/ocpi-server` and
+`/api/v1/configuration/connections`, all at the resource `partners`; at the
+console, `partners`, `partnerKeys` and `partnerPins`.
+
+
 ## Who may do what
 
 A role is a user group of the accounts, and what it may do is a list of
@@ -1094,7 +1135,7 @@ the node's three - `read`, `edit`, and `run` for asking a server something -
 and the resources are the node's twelve - `configuration`, `dns`, `nts`,
 `certificates`, `ssh` and `log`, and the six a signer of OCPP messages may be
 asked about, `node`, `reset`, `reset-immediate`, `state`, `firmware` and
-`signatures` - and the hub's four:
+`signatures` - and the hub's five:
 
 | Resource | |
 |---|---|
@@ -1102,6 +1143,7 @@ asked about, `node`, `reset`, `reset-immediate`, `state`, `firmware` and
 | `traffic` | what went between the peers - read, and nothing else |
 | `poi` | the roaming networks of the points of interest - edited: a new one made, operated by this hub, and a party added to one, signed with the keys of this hub; reading them needs nothing, as the POI API is public, and what is in them changes by change sets their owners sign, not by a role |
 | `poi-status` | the runtime status of the roaming networks - edited: set over the WebSocket of a history with an API key, and only that of the charging station operators the `poi` section binds the role to (`statusRoles`, see [The points of interest](#the-points-of-interest)) |
+| `partners` | the roaming partners that connect over a WebSocket or SSH, and the ones this hub connects to - read, who may connect, with what, and who is connected; edited, a partner let in, changed or shut out: its connection, its login and the chains its certificate may lead to (see [The roaming partners over a WebSocket or SSH](#the-roaming-partners-over-a-websocket-or-ssh)) |
 
 A hub has four roles:
 
@@ -1111,6 +1153,7 @@ A hub has four roles:
 | `dns`, `nts` | read | - | read, edit, run | everything |
 | `certificates` | read | - | read | everything |
 | `peers` | read | - | read | everything |
+| `partners` | read | - | read | everything |
 | `log` | read | - | read | everything |
 | `traffic` | - | - | read | everything |
 | `state` | read | read, run | read | everything |
@@ -1188,7 +1231,8 @@ roamingHub.ShareConsoleWith(cli.WriteBlock);   // line off, entry whole, line ba
 ```
 
 What is typed there is the hub's command line, `HubCLI`: the node's commands
-and the hub's own, `roamingNetworks` and `roamingNetworkOperator`, which live
+and the hub's own, `roamingNetworks`, `roamingNetworkOperator`, `partners`,
+`partnerKeys` and `partnerPins`, which live
 here and not in the program that runs the hub. The hub hands the same command
 line to whoever signs in over SSH by itself, so a hub run by the tests has the
 same commands as one run by RoamingHubCLI; a new command is a new file in
