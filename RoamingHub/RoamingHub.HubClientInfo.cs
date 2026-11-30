@@ -513,6 +513,10 @@ namespace cloud.charging.open.RoamingHub
 
                             }
                         }
+
+                        // And the roaming partners connected over a WebSocket
+                        // or SSH, over their line.
+                        await PushToPartners(Subject, pushShutdown.Token);
                     }
                     finally
                     {

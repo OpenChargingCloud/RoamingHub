@@ -20,12 +20,14 @@
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod;
 
+using cloud.charging.open.protocols.OCPI;
 using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.protocols.WWCP.Node.Logins;
 using cloud.charging.open.protocols.WWCP.Node.Serving;
 using cloud.charging.open.protocols.WWCP.Node.Connections;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
 using cloud.charging.open.protocols.OCPI.Transport;
+using cloud.charging.open.RoamingHub.OCPI;
 
 using ConnectionType = cloud.charging.open.protocols.WWCP.Node.Connections.ConnectionType;
 
@@ -137,10 +139,14 @@ namespace cloud.charging.open.RoamingHub
             // The command line of the node asks for the same right as the routes.
             ConnectionsResource = HubAccess.Partners;
 
+            // A connection this hub makes names the partner it leads to - its
+            // OCPI party, "DE-GEF" -, as one that comes in is named by the name
+            // the partner comes under: that is who speaks OCPI over the line,
+            // see PartyOf.
             UseConnections(new ConnectionRules {
                                Types                  = [ ConnectionType.CPO, ConnectionType.EMSP ],
                                OCPP1_6                = false,
-                               NamesTheNodeItLeadsTo  = false
+                               NamesTheNodeItLeadsTo  = true
                            },
                            $"hub@{Environment.MachineName}",
                            "ocpi");
@@ -155,6 +161,20 @@ namespace cloud.charging.open.RoamingHub
                                      DNSClient,
                                      TimeProvider
                                  );
+
+            #endregion
+
+            #region OCPI over the line: who a partner is, and what this hub answers
+
+            // Not a token, as over HTTP: the login of the connection says who
+            // a partner is, see PartnerOf.
+            ocpiNetworkingNode.Messaging.PartyOf     = PartnerOf;
+
+            ocpiNetworkingNode.Messaging.OnProblem  += (line, problem) =>
+                Log.Debug($"OCPI over the line, {line}: {problem}", "ocpi", "partner");
+
+            foreach (var version in OCPIVersions)
+                version.ServeOverTheLine(ocpiNetworkingNode.Messaging, () => Peers);
 
             #endregion
 
@@ -196,6 +216,131 @@ namespace cloud.charging.open.RoamingHub
                          );
 
             #endregion
+
+        }
+
+        #endregion
+
+
+        #region PartyOf(Connection)
+
+        /// <summary>
+        /// The OCPI party a connection of a roaming partner is of: the name the
+        /// partner comes under - of one that comes in -, or the node it leads
+        /// to - of one this hub makes -, read as the party: "DE-GEF", "DE*GEF"
+        /// or "DEGEF", of the role its type says, CPO or EMSP. Null, where that
+        /// name is no party.
+        /// </summary>
+        /// <param name="Connection">A connection of a roaming partner.</param>
+        public static OCPIParty? PartyOf(ConnectionEntry Connection)
+        {
+
+            var role = Connection.ConnectionType == ConnectionType.CPO   ? Role.CPO
+                     : Connection.ConnectionType == ConnectionType.EMSP  ? Role.EMSP
+                     : (Role?) null;
+
+            var said = Connection.Inbound
+                           ? Connection.InboundName
+                           : Connection.RemoteNodeId;
+
+            var name = new String([.. (said ?? "").Where(character => character is not ('-' or '*' or '_' or ' '))]).ToUpperInvariant();
+
+            return role.HasValue && Party_Idv3.TryParse(name, out var partyId)
+                       ? new OCPIParty(partyId, role.Value)
+                       : null;
+
+        }
+
+        #endregion
+
+        #region PartnerConnectionOf(Line)
+
+        /// <summary>
+        /// The connection of a roaming partner a line of OCPI is: an inbound
+        /// one by the name the partner came under, one this hub makes by the
+        /// name it gave the far end - of the version the line speaks.
+        /// </summary>
+        /// <param name="Line">A line of OCPI.</param>
+        public ConnectionEntry? PartnerConnectionOf(OCPIMessageLine Line)
+
+            => Connections?.Connections.FirstOrDefault(connection => connection.OCPIVersion is not null &&
+                                                                     connection.OCPIVersion == Line.Version &&
+                                                                     (connection.Inbound
+                                                                          ? connection.InboundName == Line.FarEnd.ToString() || NextHopOf(connection) == Line.FarEnd
+                                                                          : NextHopOf(connection) == Line.FarEnd));
+
+        #endregion
+
+        #region (private) PartnerOf(Line)
+
+        /// <summary>
+        /// The party at the far end of a line of OCPI: that of the connection
+        /// of the roaming partner it is - or none, and what it asks is refused.
+        /// </summary>
+        private OCPIParty? PartnerOf(OCPIMessageLine Line)
+
+            => PartnerConnectionOf(Line) is ConnectionEntry connection
+                   ? PartyOf(connection)
+                   : null;
+
+        #endregion
+
+        #region (private) PushToPartners(Subject, CancellationToken)
+
+        /// <summary>
+        /// Tell every roaming partner connected over a WebSocket or SSH what
+        /// became of the subject - but the subject itself, which knows.
+        /// </summary>
+        private async Task PushToPartners(PeerPresence       Subject,
+                                          CancellationToken  CancellationToken)
+        {
+
+            if (ocpiNetworkingNode is null || Connections is null)
+                return;
+
+            foreach (var connection in Connections.Connections)
+            {
+
+                if (connection.OCPIVersion is null ||
+                    PartyOf(connection) is not OCPIParty party ||
+                    party.Id == Subject.PartyId)
+                {
+                    continue;
+                }
+
+                var destination = connection.Inbound && NetworkingNode_Id.TryParse(connection.InboundName, out var cameUnder) &&
+                                  ocpiNetworkingNode.Messaging.LineTo(cameUnder) is not null
+                                      ? cameUnder
+                                      : NextHopOf(connection);
+
+                if (ocpiNetworkingNode.Messaging.LineTo(destination) is not OCPIMessageLine line ||
+                    OCPIVersions.FirstOrDefault(version => version.Label == line.Version) is not OCPIVersion version)
+                {
+                    continue;
+                }
+
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+
+                deadline.CancelAfter(PushTimeout);
+
+                String? problem;
+
+                try
+                {
+                    problem = await version.PushClientInfoOverTheLine(ocpiNetworkingNode.Messaging, destination, Subject, deadline.Token);
+                }
+                catch (OperationCanceledException) when (!CancellationToken.IsCancellationRequested)
+                {
+                    problem = "no answer in time";
+                }
+
+                if (problem is null)
+                    Log.Debug($"HubClientInfo: the roaming partner '{connection.Id}' was told over {line.Subprotocol} that '{Subject.PartyId}' is {Subject.Status}.", "ocpi", "hubclientinfo", "partner");
+
+                else
+                    Log.Debug($"HubClientInfo: the roaming partner '{connection.Id}' could not be told about '{Subject.PartyId}': {problem}", "ocpi", "hubclientinfo", "partner");
+
+            }
 
         }
 

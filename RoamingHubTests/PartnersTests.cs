@@ -34,9 +34,15 @@ using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 using cloud.charging.open.protocols.WWCP.Node.Logins;
 using cloud.charging.open.protocols.WWCP.Node.TestKit;
 using cloud.charging.open.protocols.WWCP.Node.Connections;
+using cloud.charging.open.protocols.OCPI;
 using cloud.charging.open.protocols.OCPI.Transport;
+using cloud.charging.open.protocols.WWCP.WebSockets;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 using cloud.charging.open.RoamingHub.CommandLine;
 using cloud.charging.open.RoamingHub.Configuration;
+
+using V2_2_1 = cloud.charging.open.protocols.OCPIv2_2_1;
+using V2_3_0 = cloud.charging.open.protocols.OCPIv2_3_0;
 
 #endregion
 
@@ -90,6 +96,11 @@ namespace cloud.charging.open.RoamingHub.Tests
         {
 
             var configuration = TestRoamingHubs.Offline;
+
+            // Both versions that go over a WebSocket or SSH and the hub speaks.
+            configuration.Add(new JProperty("ocpi", new JObject(
+                                  new JProperty("versions", new JArray("2.2.1", "2.3.0"))
+                              )));
 
             configuration.Add(new JProperty("webSocketServer", new JObject(
                                   new JProperty("enabled",               Enabled),
@@ -432,6 +443,144 @@ namespace cloud.charging.open.RoamingHub.Tests
                         Is.False);
 
             Assert.That(error, Is.Not.Null);
+
+        }
+
+        #endregion
+
+        #region (private) APartnerOnTheLine(Hub, Login, Version)
+
+        /// <summary>
+        /// A CPO, written down under the given login, connected to the hub over
+        /// a WebSocket of the given version - as a networking node of OCPI of
+        /// its own, which reaches the hub as "hub".
+        /// </summary>
+        private static async Task<OCPINetworkingNode> APartnerOnTheLine(RoamingHub  Hub,
+                                                                        String      Login,
+                                                                        String      Version)
+        {
+
+            var password  = RandomExtensions.RandomString(32);
+            var inbound   = APartnerThatConnects(Hub, Login, password, "CPO", Version);
+
+            var cpo       = new OCPINetworkingNode(NetworkingNode_Id.Parse(Login));
+
+            var client    = new WWCPWebSocketClient(
+                                cpo,
+                                URL.Parse($"ws://127.0.0.1:{Hub.OCPIServer.Settings.TCPPort}/{Login}"),
+                                HTTPAuthentication:     HTTPBasicAuthentication.Create(Login, password),
+                                SecWebSocketProtocols:  [ OCPIWireNames.SubprotocolOf(Version) ],
+                                DisableWebSocketPings:  true
+                            );
+
+            var response  = await cpo.ConnectWebSocketClient(client, HubOnTheLine);
+
+            Assert.That(response.HTTPStatusCode, Is.EqualTo(HTTPStatusCode.SwitchingProtocols));
+
+            Assert.That(await Until(() => Hub.ConnectionStates.GetValueOrDefault(inbound)?.Status == ConnectionStatus.Connected),
+                        Is.True, "The CPO got in, and its connection is not up.");
+
+            return cpo;
+
+        }
+
+        private static readonly NetworkingNode_Id HubOnTheLine = NetworkingNode_Id.Parse("hub");
+
+        #endregion
+
+        #region APartner_AsksTheHub_WhoIsOnIt_OverItsLine(Version)
+
+        /// <summary>
+        /// A CPO connected over a WebSocket asks the hub whom it knows - a
+        /// GetClientInfos of its version - and is answered, as the party its
+        /// login names.
+        /// </summary>
+        [TestCase("2.2.1")]
+        [TestCase("2.3.0")]
+        public async Task APartner_AsksTheHub_WhoIsOnIt_OverItsLine(String Version)
+        {
+
+            var hub  = await AHubThatLetsPartnersIn();
+            var cpo  = await APartnerOnTheLine(hub, "DE-GEF", Version);
+
+            if (Version == "2.2.1")
+            {
+                var answer = await V2_2_1.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubOnTheLine);
+                Assert.That(answer.IsAnswer,          Is.True, answer.ToString());
+                Assert.That(answer.Data!.TotalCount,  Is.EqualTo((UInt64) hub.Peers.Count()));
+            }
+            else
+            {
+                var answer = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubOnTheLine);
+                Assert.That(answer.IsAnswer,          Is.True, answer.ToString());
+                Assert.That(answer.Data!.TotalCount,  Is.EqualTo((UInt64) hub.Peers.Count()));
+            }
+
+            var line = hub.OCPINetworkingNode.Messaging.LineTo(NetworkingNode_Id.Parse("DE-GEF"));
+
+            Assert.That(line,                                     Is.Not.Null, "The hub has the CPO's line.");
+            Assert.That(hub.PartnerConnectionOf(line!)?.InboundName,  Is.EqualTo("DE-GEF"));
+            Assert.That(RoamingHub.PartyOf(hub.PartnerConnectionOf(line!)!),
+                        Is.EqualTo(new OCPIParty(Party_Idv3.Parse("DEGEF"), Role.CPO)));
+
+        }
+
+        #endregion
+
+        #region APartner_WhoseNameIsNoParty_IsRefused()
+
+        /// <summary>
+        /// A partner whose login names no OCPI party is let in - it is written
+        /// down -, but nothing it asks over OCPI is answered.
+        /// </summary>
+        [Test]
+        public async Task APartner_WhoseNameIsNoParty_IsRefused()
+        {
+
+            var hub     = await AHubThatLetsPartnersIn();
+            var cpo     = await APartnerOnTheLine(hub, "partner01", "2.3.0");
+
+            var result  = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubOnTheLine);
+
+            Assert.That(result.ErrorCode, Is.EqualTo(OCPIFrameErrors.SecurityError), result.ToString());
+
+        }
+
+        #endregion
+
+        #region TheHub_TellsAPartner_OverItsLine()
+
+        /// <summary>
+        /// The hub tells a CPO connected over a WebSocket what became of another
+        /// party - a PutClientInfo -, and the CPO takes it from the hub.
+        /// </summary>
+        [Test]
+        public async Task TheHub_TellsAPartner_OverItsLine()
+        {
+
+            var hub   = await AHubThatLetsPartnersIn();
+            var cpo   = await APartnerOnTheLine(hub, "DE-GEF", "2.3.0");
+            var told  = new List<V2_3_0.ClientInfo>();
+
+            cpo.Messaging.PartyOf = line => new OCPIParty(Party_Idv3.Parse("DEHUB"), Role.HUB);
+
+            V2_3_0.HubClientInfoMessages.OnPutClientInfo(cpo.Messaging, (request, clientInfo, cancellationToken) => {
+                lock (told)
+                    told.Add(clientInfo);
+                return Task.FromResult(OCPIReply.Answer());
+            });
+
+            var now      = DateTimeOffset.UtcNow;
+            var problem  = await hub.OCPIVersions.First(version => version.Label == "2.3.0").
+                                     PushClientInfoOverTheLine(hub.OCPINetworkingNode.Messaging,
+                                                               NetworkingNode_Id.Parse("DE-GEF"),
+                                                               new PeerPresence(Party_Idv3.Parse("NLABC"), Role.EMSP, PeerStatus.OFFLINE, true, now, now));
+
+            Assert.That(problem, Is.Null);
+
+            Assert.That(told.Single().PartyId.ToString(),  Is.EqualTo("ABC"));
+            Assert.That(told.Single().Status,              Is.EqualTo(V2_3_0.ConnectionStatus.OFFLINE));
+            Assert.That(told.Single().Role,                Is.EqualTo(Role.EMSP));
 
         }
 

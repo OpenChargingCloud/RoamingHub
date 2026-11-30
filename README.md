@@ -114,8 +114,11 @@ peer carries a connection status beside its registration:
 | `SUSPENDED` | switched off here by an operator |
 
 Served at `GET ~/v2.3.0/hubclientinfo` to the peers, with `date_from`,
-`date_to`, `offset` and `limit`, and on the Peers page of the web interface
-for the people who run the hub. Both read the same answer.
+`date_to`, `offset` and `limit`, as `GetClientInfos` to the roaming partners
+on a WebSocket or SSH, in 2.2.1 as well (see
+[The roaming partners over a WebSocket or SSH](#the-roaming-partners-over-a-websocket-or-ssh)),
+and on the Peers page of the web interface for the people who run the hub.
+All read the same answer.
 
 **Nothing is ever deleted**, and the specification is explicit about why: a
 ClientInfo object that simply vanished would leave every other peer holding a
@@ -1095,8 +1098,24 @@ there: the subprotocols `ocpi2.1.1`, `ocpi2.2.1` and `ocpi2.3.0` (each with a
 node's SSH server. `RoamingHub.Partners.cs` gives the hub the node's message
 server of OCPI (`MessageServer` of WWCP_Node, as an EMSP has it): one
 WebSocket server per version this hub speaks, on a port of its own, and the
-connections the hub makes to partners the same ways. For now the line is
-held, and nothing goes over it: what OCPI says over it is what comes next.
+connections the hub makes to partners the same ways.
+
+**What goes over the line is OCPI as messages**, not as calls over HTTP -
+`OCPIMessaging` of WWCP_OCPI, frames as OCPP-J writes them:
+`[2, id, action, payload]`, `[3, id, payload]` and
+`[4, id, error code, description, details]`, as CBOR where the line agreed
+on a `...cbor` subprotocol. For now the one module a hub has of its own,
+HubClientInfo, in 2.2.1 and in 2.3.0: a partner asks whom the hub knows
+(`GetClientInfos`, answered from the same presence as
+`GET ~/v2.3.0/hubclientinfo`), and the hub tells every partner on a line
+what became of another (`PutClientInfo`), beside the peers it PUTs to over
+HTTP. The other modules follow.
+
+**Who a partner is is its login, not a token**: no credentials are exchanged
+over the line. The party of a connection that comes in is the name it comes
+under, of one this hub makes the node it names - `DE-GEF`, `DE*GEF` or
+`DEGEF` -, of the role its type says. A partner whose name is no party gets
+in, as it is written down, but nothing it asks is answered.
 
 ```json
 "webSocketServer": {

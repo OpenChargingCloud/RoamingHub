@@ -23,6 +23,8 @@ using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
 using cloud.charging.open.protocols.OCPI;
+using cloud.charging.open.protocols.OCPI.Transport;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 #endregion
 
@@ -409,6 +411,41 @@ namespace cloud.charging.open.RoamingHub.OCPI
                                                     CancellationToken  CancellationToken   = default)
 
             => Task.FromResult<String?>($"OCPI {Label} has no HubClientInfo push.");
+
+        #endregion
+
+        #region ServeOverTheLine          (Messaging, Peers)
+
+        /// <summary>
+        /// Answer over a WebSocket or over SSH what this version of OCPI has as
+        /// messages: the HubClientInfo module, whom this hub knows - nothing,
+        /// where the version has no messages.
+        /// </summary>
+        /// <param name="Messaging">OCPI as messages over the lines of this hub.</param>
+        /// <param name="Peers">Whom this hub knows, and whether they can be reached.</param>
+        public virtual void ServeOverTheLine(OCPIMessaging                      Messaging,
+                                             Func<IEnumerable<PeerPresence>>    Peers)
+        { }
+
+        #endregion
+
+        #region PushClientInfoOverTheLine (Messaging, Destination, Subject, CancellationToken)
+
+        /// <summary>
+        /// Tell one roaming partner over its WebSocket or SSH what became of
+        /// another: a PutClientInfo. Answers as <see cref="PushClientInfo"/>
+        /// does: null where it was told, a sentence where not.
+        /// </summary>
+        /// <param name="Messaging">OCPI as messages over the lines of this hub.</param>
+        /// <param name="Destination">The partner, by the name its line has at this hub.</param>
+        /// <param name="Subject">The peer it is being told about.</param>
+        /// <param name="CancellationToken">A cancellation token to cancel the operation.</param>
+        public virtual Task<String?> PushClientInfoOverTheLine(OCPIMessaging      Messaging,
+                                                               NetworkingNode_Id  Destination,
+                                                               PeerPresence       Subject,
+                                                               CancellationToken  CancellationToken   = default)
+
+            => Task.FromResult<String?>($"OCPI {Label} has no HubClientInfo over a WebSocket or SSH.");
 
         #endregion
 

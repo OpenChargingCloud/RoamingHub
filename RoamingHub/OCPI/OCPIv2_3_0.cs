@@ -20,6 +20,8 @@
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.OCPI;
+using cloud.charging.open.protocols.OCPI.Transport;
+using cloud.charging.open.protocols.WWCP.NetworkingNode;
 
 using V = cloud.charging.open.protocols.OCPIv2_3_0;
 
@@ -442,6 +444,73 @@ namespace cloud.charging.open.RoamingHub.OCPI
                    );
 
         }
+
+        #endregion
+
+        #region (override) ServeOverTheLine          (Messaging, Peers)
+
+        /// <summary>
+        /// Whom this hub knows, to a roaming partner that asks over its
+        /// WebSocket or SSH: a GetClientInfos.
+        /// </summary>
+        public override void ServeOverTheLine(OCPIMessaging                    Messaging,
+                                              Func<IEnumerable<PeerPresence>>  Peers)
+
+            => V.HubClientInfoMessages.OnGetClientInfos(
+                   Messaging,
+                   (request, cancellationToken) => Task.FromResult(Peers().Select(LineClientInfoOf))
+               );
+
+        #endregion
+
+        #region (override) PushClientInfoOverTheLine (Messaging, Destination, Subject, CancellationToken)
+
+        /// <summary>
+        /// A PutClientInfo of the subject to one roaming partner over its
+        /// WebSocket or SSH.
+        /// </summary>
+        public override async Task<String?> PushClientInfoOverTheLine(OCPIMessaging      Messaging,
+                                                                      NetworkingNode_Id  Destination,
+                                                                      PeerPresence       Subject,
+                                                                      CancellationToken  CancellationToken   = default)
+        {
+
+            var result = await V.HubClientInfoMessages.SendPutClientInfo(
+                                   Messaging,
+                                   Destination,
+                                   LineClientInfoOf(Subject),
+                                   CancellationToken: CancellationToken
+                               );
+
+            return result.IsAnswer
+                       ? null
+                       : result.ToString();
+
+        }
+
+        #endregion
+
+        #region (private static) LineClientInfoOf(Peer)
+
+        /// <summary>
+        /// One peer of this hub, as OCPI 2.3.0 writes it - the four statuses
+        /// mapped rather than cast, as over HTTP.
+        /// </summary>
+        private static V.ClientInfo LineClientInfoOf(PeerPresence Peer)
+
+            => new (
+                   Peer.PartyId.CountryCode,
+                   Peer.PartyId.PartyId,
+                   Peer.Role,
+                   Peer.Status switch {
+                       PeerStatus.CONNECTED  => V.ConnectionStatus.CONNECTED,
+                       PeerStatus.OFFLINE    => V.ConnectionStatus.OFFLINE,
+                       PeerStatus.PLANNED    => V.ConnectionStatus.PLANNED,
+                       PeerStatus.SUSPENDED  => V.ConnectionStatus.SUSPENDED,
+                       _                     => V.ConnectionStatus.OFFLINE
+                   },
+                   Peer.LastUpdated
+               );
 
         #endregion
 

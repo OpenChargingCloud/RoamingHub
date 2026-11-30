@@ -1331,7 +1331,8 @@ namespace cloud.charging.open.RoamingHub
                 history.Signers = signer is null ? [] : [ signer ];
             }
 
-            var gone = new List<RoamingNetworkPeer>();
+            var                  gone     = new List<RoamingNetworkPeer>();
+            RoamingNetworkPeer?  started  = null;
 
             #region Where it is followed: pushing or not, and with the copy served here
 
@@ -1347,7 +1348,7 @@ namespace cloud.charging.open.RoamingHub
                 Network.Peer    = next;
 
                 gone.Add(primary);
-                StartSoon(next);
+                started         = next;
 
                 Log.Notice(holds
                                ? $"The roaming network '{Network.Id}': this hub holds a key of its operator, so what is committed here goes to '{Network.URL}' from now on."
@@ -1434,6 +1435,31 @@ namespace cloud.charging.open.RoamingHub
                     Log.Exception(e, $"A peer of the roaming network '{Network.Id}' could not be stopped.", "poi", "follow");
                 }
             }
+
+            // The server it is followed at was there a moment ago: what this hub sends next - its signature of the
+            // commit that made it a holder, in the same look - goes over the peer that replaced the one connected.
+            if (started is not null)
+                await StartAndWait(started);
+
+        }
+
+        /// <summary>
+        /// Start the given peer, and wait for it to catch up for the first time, at most <see cref="FollowTimeout"/>:
+        /// it keeps trying after that.
+        /// </summary>
+        private static async Task StartAndWait(RoamingNetworkPeer Peer)
+        {
+
+            try
+            {
+
+                using var waiting = new CancellationTokenSource(FollowTimeout);
+
+                await Peer.StartAsync(waiting.Token);
+
+            }
+            catch
+            { }
 
         }
 
