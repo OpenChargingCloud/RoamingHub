@@ -49,8 +49,7 @@ setLoginServer({
     protocol:          'OCPI',
     icon:              'fa-tower-broadcast',
     securityProfiles:  false,
-    sshChannels:       false,
-    allowedOf:         Server => (Server as { configuration?: { clientAuthentication?: ('httpAuthWithoutTLS' | 'httpAuthOverTLS' | 'tlsClientCertificate')[] } }).configuration?.clientAuthentication ?? []
+    sshChannels:       false
 });
 
 // What a hub has pages for beside what every node has: the traffic between its
