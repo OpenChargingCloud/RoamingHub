@@ -26,6 +26,7 @@ using cloud.charging.open.protocols.WWCP.Node.Logins;
 using cloud.charging.open.protocols.WWCP.Node.Serving;
 using cloud.charging.open.protocols.WWCP.Node.Connections;
 using cloud.charging.open.protocols.WWCP.Node.Configuration;
+using cloud.charging.open.protocols.OCPI.Node;
 using cloud.charging.open.protocols.OCPI.Transport;
 using cloud.charging.open.RoamingHub.OCPI;
 
@@ -201,31 +202,10 @@ namespace cloud.charging.open.RoamingHub
             #region The WebSocket server of OCPI, one per version this hub speaks
 
             OCPIServer = AddMessageServer(
-                             new MessageServerProtocol(
-                                 Name:                   "OCPI",
-                                 Use:                    ConnectionUse.OCPI,
-                                 Versions:               [.. OCPIVersions.Select (version => version.Label).
-                                                                          Where  (OCPIWireNames.Versions.Contains)],
-                                 SubprotocolsOf:         OCPIWireNames.SubprotocolsOf,
-                                 Offer:                  connection => OCPIWireNames.Offer(connection.OCPIVersion ?? "", connection.Encoding),
-                                 SshSubsystem:           OCPIWireNames.SshSubsystem,
-                                 NetworkingNode:         () => OCPINetworkingNode,
-                                 AttachWebSocketServer:  (version, settings) => OCPINetworkingNode.AttachWebSocketServer(
-                                                                                    HTTPServiceName:             settings.HTTPServiceName,
-                                                                                    IPAddress:                   settings.Address,
-                                                                                    TCPPort:                     settings.TCPPort,
-                                                                                    Description:                 settings.Description,
-                                                                                    // The door decides: a partner with a
-                                                                                    // certificate has no password to send.
-                                                                                    RequireAuthentication:       false,
-                                                                                    SecWebSocketProtocols:       settings.SecWebSocketProtocols,
-                                                                                    ClientCertificateValidator:  settings.ClientCertificateValidator,
-                                                                                    ClientCertificateRequired:   settings.ClientCertificateRequired,
-                                                                                    CheckCertificateRevocation:  settings.CheckCertificateRevocation
-                                                                                ),
-                                 AttachSshServer:        version => OCPINetworkingNode.AttachSshServer(version),
-                                 Actions:                OCPIActionPermissions.All,
-                                 Presets:                PartnerPresets
+                             OCPIMessageServer.Protocol(
+                                 NetworkingNode:  () => OCPINetworkingNode,
+                                 Versions:        OCPIVersions.Select(version => version.Label),
+                                 Presets:         PartnerPresets
                              ),
                              new MessageServerSetup(
                                  Configuration:   Configuration,
