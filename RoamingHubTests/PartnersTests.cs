@@ -586,6 +586,117 @@ namespace cloud.charging.open.RoamingHub.Tests
 
         #endregion
 
+        #region APartner_IsHeldToItsRights_InWhatItAsks_AndWhatItIsTold()
+
+        /// <summary>
+        /// What a partner asks over its line, and what the hub tells it, is
+        /// what the rights profile of its login allows - "full" where it says
+        /// nothing, the hub's "readOnly" reads and changes nothing, and a
+        /// profile of the node's own that allows nothing refuses both ways -,
+        /// from the next message on.
+        /// </summary>
+        [Test]
+        public async Task APartner_IsHeldToItsRights_InWhatItAsks_AndWhatItIsTold()
+        {
+
+            var hub     = await AHubThatLetsPartnersIn();
+            var cpo     = await APartnerOnTheLine(hub, "DE-GEF", "2.3.0");
+            var login   = User_Id.Parse("DE-GEF");
+            var logins  = hub.OCPIServer.Logins;
+            var now     = DateTimeOffset.UtcNow;
+
+            cpo.Messaging.PartyOf = line => new OCPIParty(Party_Idv3.Parse("DEHUB"), Role.HUB);
+            V2_3_0.HubClientInfoMessages.OnPutClientInfo(cpo.Messaging, (request, clientInfo, cancellationToken) => Task.FromResult(OCPIReply.Answer()));
+
+            Task<String?> Tell()
+                => hub.OCPIVersions.First(version => version.Label == "2.3.0").
+                       PushClientInfoOverTheLine(hub.OCPINetworkingNode.Messaging,
+                                                 NetworkingNode_Id.Parse("DE-GEF"),
+                                                 new PeerPresence(Party_Idv3.Parse("NLABC"), Role.EMSP, PeerStatus.OFFLINE, true, now, now));
+
+            Assert.That(logins.GetRightsProfile(ConnectionUse.OCPI, "readOnly"), Is.Not.Null, "The hub's preset is not written.");
+
+            Assert.That(logins.TrySetRights(login, ConnectionUse.OCPI, "readOnly", out var error, out _), Is.True, error);
+
+            var asked = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubOnTheLine);
+
+            Assert.Multiple(async () => {
+                Assert.That(asked.IsAnswer,  Is.True, asked.ToString());
+                Assert.That(await Tell(),    Is.Null, "A read-only partner is told everything.");
+            });
+
+            Assert.That(RightsProfile.TryCreate("nothing", "Nothing", ConnectionUse.OCPI, [], [], null, out var nothing, out error), Is.True, error);
+            Assert.That(logins.TryAddOrUpdateRightsProfile(nothing!, out error, out _), Is.True, error);
+            Assert.That(logins.TrySetRights(login, ConnectionUse.OCPI, "nothing", out error, out _), Is.True, error);
+
+            var refused = await V2_3_0.HubClientInfoMessages.SendGetClientInfos(cpo.Messaging, HubOnTheLine);
+            var told    = await Tell();
+
+            Assert.Multiple(() => {
+                Assert.That(refused.ErrorCode,  Is.EqualTo(OCPIFrameErrors.SecurityError), refused.ToString());
+                Assert.That(told,               Does.Contain("hubclientinfo:edit"));
+            });
+
+        }
+
+        #endregion
+
+        #region TheRights_OfThePartners_AreAtTheResourcePartners()
+
+        /// <summary>
+        /// The rights profiles, and the rights and protocols of a login, are read
+        /// with the logins and changed by an administrator, not a viewer; a
+        /// profile that is named is not removed.
+        /// </summary>
+        [Test]
+        public async Task TheRights_OfThePartners_AreAtTheResourcePartners()
+        {
+
+            var hub     = await AHubThatLetsPartnersIn();
+            var viewer  = await SignedInAs("viewer02", "viewer");
+            var admin   = await SignedInAs("admin02",  "systemadmin");
+            var root    = "api/v1/configuration/ocpi-server/";
+
+            APartnerThatConnects(hub, "cpo02", RandomExtensions.RandomString(32), "CPO");
+
+            static StringContent Body(String JSON)
+                => new (JSON, Encoding.UTF8, "application/json");
+
+            var read     = JObject.Parse(await (await viewer.GetAsync(root + "logins")).Content.ReadAsStringAsync());
+
+            Assert.Multiple(() => {
+                Assert.That(read["protocols"]?.ToObject<String[]>(),                                            Is.EqualTo(new[] { "OCPI" }));
+                Assert.That(read["rightsProfiles"]?.Select(profile => profile["id"]?.Value<String>()).ToArray(), Is.EqualTo(new[] { "full", "readOnly" }));
+            });
+
+            var byTheViewer  = await viewer.PutAsync(root + "logins/cpo02/rights",    Body("""{ "rights": { "OCPI": "readOnly" } }"""));
+            var byTheAdmin   = await admin. PutAsync(root + "logins/cpo02/rights",    Body("""{ "rights": { "OCPI": "readOnly" } }"""));
+            var protocols    = await admin. PutAsync(root + "logins/cpo02/protocols", Body("""{ "protocols": [ "OCPI" ] }"""));
+            var unknown      = await admin. PutAsync(root + "logins/cpo02/rights",    Body("""{ "rights": { "OCPI": "nothing" } }"""));
+            var made         = await admin. PostAsync(root + "rights",                Body("""{ "id": "readMore", "protocol": "OCPI", "inbound": [ "GetClientInfos" ], "outbound": [ "*" ] }"""));
+            var named        = await admin. DeleteAsync(root + "rights/OCPI/readOnly");
+
+            Assert.Multiple(async () => {
+                Assert.That(byTheViewer.StatusCode,          Is.EqualTo(HttpStatusCode.Forbidden));
+                Assert.That(byTheAdmin. IsSuccessStatusCode,  Is.True, await byTheAdmin.Content.ReadAsStringAsync());
+                Assert.That(protocols.  IsSuccessStatusCode,  Is.True, await protocols.Content.ReadAsStringAsync());
+                Assert.That(unknown.    StatusCode,          Is.EqualTo(HttpStatusCode.BadRequest));
+                Assert.That(made.       IsSuccessStatusCode,  Is.True, await made.Content.ReadAsStringAsync());
+                Assert.That(named.      StatusCode,          Is.EqualTo(HttpStatusCode.Conflict));
+            });
+
+            Assert.That(hub.OCPIServer.Logins.TryGet(User_Id.Parse("cpo02"), out var cpo02), Is.True);
+
+            Assert.Multiple(() => {
+                Assert.That(cpo02!.Rights?[ConnectionUse.OCPI],                                         Is.EqualTo("readOnly"));
+                Assert.That(cpo02.Protocols,                                                            Is.EquivalentTo(new[] { ConnectionUse.OCPI }));
+                Assert.That(hub.OCPIServer.Logins.GetRightsProfile(ConnectionUse.OCPI, "readMore"),    Is.Not.Null);
+            });
+
+        }
+
+        #endregion
+
         #region TheServer_ItsLoginsAndTheConnections_AreAtTheResourcePartners()
 
         /// <summary>

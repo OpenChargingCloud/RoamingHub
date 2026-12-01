@@ -101,6 +101,21 @@ namespace cloud.charging.open.RoamingHub
                                                                        InboundTags  = [ "ocpi", "partner" ]
                                                                    };
 
+        /// <summary>
+        /// The rights profiles of a partner this hub brings, beside "full": the
+        /// node's from its first start, to change or to remove.
+        /// </summary>
+        public static readonly IReadOnlyList<RightsProfile> PartnerPresets = [
+
+            new ("readOnly",
+                 "Read only",
+                 ConnectionUse.OCPI,
+                 [ "*:read" ],
+                 [ "*" ],
+                 I18NString.Create("A partner that may read what the hub knows - who is on it -, and change nothing; it is told everything."))
+
+        ];
+
         private OCPINetworkingNode? ocpiNetworkingNode;
 
         #endregion
@@ -170,6 +185,11 @@ namespace cloud.charging.open.RoamingHub
             // a partner is, see PartnerOf.
             ocpiNetworkingNode.Messaging.PartyOf     = PartnerOf;
 
+            // What a partner may ask, and is told, is what the rights profiles
+            // of its login and of its group say - "full" where they say nothing.
+            ocpiNetworkingNode.Messaging.RequestGate = (line, action, payload) => WhyMayNotHandle(line.Connection, ConnectionUse.OCPI, action, payload, MessageDirection.In);
+            ocpiNetworkingNode.Messaging.SendGate    = (line, action, payload) => WhyMayNotHandle(line.Connection, ConnectionUse.OCPI, action, payload, MessageDirection.Out);
+
             ocpiNetworkingNode.Messaging.OnProblem  += (line, problem) =>
                 Log.Debug($"OCPI over the line, {line}: {problem}", "ocpi", "partner");
 
@@ -203,7 +223,9 @@ namespace cloud.charging.open.RoamingHub
                                                                                     ClientCertificateRequired:   settings.ClientCertificateRequired,
                                                                                     CheckCertificateRevocation:  settings.CheckCertificateRevocation
                                                                                 ),
-                                 AttachSshServer:        version => OCPINetworkingNode.AttachSshServer(version)
+                                 AttachSshServer:        version => OCPINetworkingNode.AttachSshServer(version),
+                                 Actions:                OCPIActionPermissions.All,
+                                 Presets:                PartnerPresets
                              ),
                              new MessageServerSetup(
                                  Configuration:   Configuration,
