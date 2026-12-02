@@ -185,7 +185,9 @@ namespace cloud.charging.open.RoamingHub
                                       ? new DatexIIHTTPAPI(HTTPServer,
                                                            () => publisher.CurrentTablePublication,
                                                            () => publisher.CurrentStatusPublication,
-                                                           BasePath + DatexIIPathSegment + "/RNs/" + roamingNetworkId.ToString())
+                                                           BasePath + DatexIIPathSegment + "/RNs/" + roamingNetworkId.ToString(),
+                                                           // Not below the program, read-only under systemd.
+                                                           LoggingPath: AccountsPath)
                                       : null;
 
                 #endregion

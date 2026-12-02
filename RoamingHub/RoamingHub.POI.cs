@@ -195,10 +195,13 @@ namespace cloud.charging.open.RoamingHub
 
             POIDirectory  = Path.Combine(Path.GetDirectoryName(ConfigFile.Path) ?? ".", POIDirectoryName);
 
+            // The log files of its HTTP API where the node keeps those of its
+            // own: not below the program, which under systemd is read-only.
             POI           = new POI_API(HTTPServer,
                                         TimeProvider:  TimeProvider,
                                         RootPath:      BasePath + POIPathSegment,
-                                        HTMLView:      WebInterfacePage) {
+                                        HTMLView:      WebInterfacePage,
+                                        LoggingPath:   AccountsPath) {
 
                                 // Everybody may submit: what a change set changes is the business of
                                 // the signatures of its owners, which every commit checks. But not for a
