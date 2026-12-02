@@ -235,23 +235,8 @@ namespace cloud.charging.open.RoamingHub
         /// </summary>
         /// <param name="Connection">A connection of a roaming partner.</param>
         public static OCPIParty? PartyOf(ConnectionEntry Connection)
-        {
 
-            var role = Connection.ConnectionType == ConnectionType.CPO   ? Role.CPO
-                     : Connection.ConnectionType == ConnectionType.EMSP  ? Role.EMSP
-                     : (Role?) null;
-
-            var said = Connection.Inbound
-                           ? Connection.InboundName
-                           : Connection.RemoteNodeId;
-
-            var name = new String([.. (said ?? "").Where(character => character is not ('-' or '*' or '_' or ' '))]).ToUpperInvariant();
-
-            return role.HasValue && Party_Idv3.TryParse(name, out var partyId)
-                       ? new OCPIParty(partyId, role.Value)
-                       : null;
-
-        }
+            => OCPIPartnerLines.PartyOf(Connection);
 
         #endregion
 
@@ -310,10 +295,7 @@ namespace cloud.charging.open.RoamingHub
                     continue;
                 }
 
-                var destination = connection.Inbound && NetworkingNode_Id.TryParse(connection.InboundName, out var cameUnder) &&
-                                  ocpiNetworkingNode.Messaging.LineTo(cameUnder) is not null
-                                      ? cameUnder
-                                      : NextHopOf(connection);
+                var destination = OCPIPartnerLines.DestinationOf(ocpiNetworkingNode.Messaging, connection);
 
                 if (ocpiNetworkingNode.Messaging.LineTo(destination) is not OCPIMessageLine line ||
                     OCPIVersions.FirstOrDefault(version => version.Label == line.Version) is not OCPIVersion version)
