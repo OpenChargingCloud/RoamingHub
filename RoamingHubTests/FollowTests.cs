@@ -651,6 +651,11 @@ namespace cloud.charging.open.RoamingHub.Tests
             // The key statement of the one staying is signed by the one leaving as well: who follows, follows on.
             var statedBy   = HistoryOf(RoamingHub, "QA").Head.RoamingNetwork.Operator!.KeyStatement!.Signatures.Length;
             var wentOn     = await Until(() => HistoryOf(watching, "QA").Head.Commit.Id == HistoryOf(RoamingHub, "QA").Head.Commit.Id);
+
+            // A history shows its new head before it announces the commit, and the trust anchor is followed as it is
+            // announced: waited for as well.
+            await Until(() => watching.FollowedRoamingNetworks.Single().Trust.TrustAnchor.Holders.Count == 1);
+
             var ledTo      = watching.FollowedRoamingNetworks.Single().Trust.TrustAnchor;
             var late       = await AnotherHub();
             var anew       = await late.FollowRoamingNetwork(ofTwo);
