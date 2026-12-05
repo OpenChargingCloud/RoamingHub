@@ -1457,11 +1457,14 @@ namespace cloud.charging.open.RoamingHub.Tests
             var addingId     = qa.PendingChangeSets.Single().Id;
 
             var waitsAtFirst = await RoamingHub.PendingChangeSetsOf(id);
-            var notYetThere  = await second.    PendingChangeSetsOf(id);
+
+            // Pushed on to the copy of the second holder by itself: the hubs co-sign the change sets waiting
+            // (WWCP_POI, SPECIFICATION.md, section 4.2).
+            var pushedThere  = await Until(() => HistoryOf(second, "QA").PendingChangeSets.Any(changeSet => changeSet.Id == addingId));
             var notYet       = Names("DE*QAK");
 
-            // For somebody at the second holder, not where it was made and signed: said when each looks. The second
-            // one takes it into its own copy then, where it waits as well (phase 7.2).
+            // For somebody at the second holder, not where it was made and signed: said when each looks, where it
+            // waits as well (phase 7.2).
             await RoamingHub.AdvanceShareholders();
             await second.    AdvanceShareholders();
 
@@ -1528,7 +1531,7 @@ namespace cloud.charging.open.RoamingHub.Tests
 
                 Assert.That(added.Success,                                         Is.False, "it waits for the second holder");
                 Assert.That(waitsAtFirst?.Count,                                   Is.EqualTo(1));
-                Assert.That(notYetThere?.Count,                                    Is.EqualTo(0),                   "the second holder's hub has not looked yet");
+                Assert.That(pushedThere,                                           Is.True,                         "the change set waiting was not pushed on to the second holder's hub");
                 Assert.That(waitsAtOther?.FirstOrDefault()?["changeSet"]?["@id"]?.Value<String>(),  Is.EqualTo(addingId.ToString()), "told at the hub following as well");
                 Assert.That(keptAtOther,                                           Is.EqualTo(new[] { addingId }), "it waits in the copy of the second holder as well");
                 Assert.That(notYet,                                                Is.False, "one of two adds no party");
