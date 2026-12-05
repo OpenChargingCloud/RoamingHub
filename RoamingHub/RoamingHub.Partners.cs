@@ -161,7 +161,6 @@ namespace cloud.charging.open.RoamingHub
             // see PartyOf.
             UseConnections(new ConnectionRules {
                                Types                  = [ ConnectionType.CPO, ConnectionType.EMSP ],
-                               OCPP1_6                = false,
                                NamesTheNodeItLeadsTo  = true
                            },
                            $"hub@{Environment.MachineName}",
