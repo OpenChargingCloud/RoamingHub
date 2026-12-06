@@ -40,7 +40,9 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// A history writes every commit and every status update to the log of its store, and compacts the log once it has
     /// CompactAfterLogEntries entries: the status updates go into a new base, and the commits more than RetainCommits
     /// revisions behind the head are dropped from it - into the archive, so that they are served and proved as before
-    /// (SPECIFICATION.md of WWCP POI, section 10.6). Without the archive, they are gone.
+    /// (SPECIFICATION.md of WWCP POI, section 10.6). Without the archive, they are gone. A history with checkpoints drops
+    /// commits only before the commit of one carrying the quorum of the roaming network operator; without one, it keeps
+    /// them and only writes its log anew.
     /// </para>
     /// <para>
     /// StatusRoles binds roles to charging station operators: an account holding one of them, and with it the
