@@ -424,6 +424,49 @@ namespace cloud.charging.open.RoamingHub.Tests
         #endregion
 
 
+        #region AHistoryWithoutCheckpointsDropsNoCommits()
+
+        /// <summary>
+        /// A roaming network made here has no checkpoints, as the hub makes none of its own: no witness signed anything, so
+        /// its history drops no commits, and the hub says that its store keeps growing.
+        /// </summary>
+        [Test]
+        public async Task AHistoryWithoutCheckpointsDropsNoCommits()
+        {
+
+            var id       = RoamingNetwork_Id.Parse("QN");
+
+            Assert.That(RoamingHub.CreateRoamingNetwork(id).Success,                         Is.True);
+            Assert.That(RoamingHub.POI.TryGetRoamingNetworkHistory(id, out var history),     Is.True);
+
+            var genesis  = history!.Root;
+
+            for (var i = 1; i <= 6; i++)
+            {
+                var added = POITests.AddedParty(RoamingHub, id.ToString(), $"DE*QN{i}");
+                Assert.That(added.Status, Is.EqualTo(RoamingNetworkPartyStatus.Added), added.Message);
+            }
+
+            var waited   = await Eventually(() => history.WaitsForCompactionWitnesses);
+
+            using var http = Anonymous();
+
+            var said     = JObject.Parse(await http.GetStringAsync("api/v1/poi/compaction"))["compaction"]?["QN"];
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(history.Checkpoints,                        Is.Empty);
+                Assert.That(waited,                                     Is.True, "The history did not say it waits for the witnesses.");
+                Assert.That(history.Root.Id,                            Is.EqualTo(genesis.Id), "Commits were dropped though no witness signed anything.");
+                Assert.That(history.Head.Commit.Revision,               Is.EqualTo(6UL));
+                Assert.That(said?["witnessed"]?.Value<Int32>(),         Is.EqualTo(0));
+                Assert.That(said?["requiredWitnesses"]?.Value<Int32>(), Is.EqualTo(1));
+            }
+
+        }
+
+        #endregion
+
         #region AHistoryWaitsForTheWitnessesBeforeItDropsCommits()
 
         [Test]

@@ -1017,7 +1017,10 @@ quorum of the operator, the valid signatures of at least `requiredWitnesses`
 trusted witness organizations, each under the key named for its witness. The
 witnesses of one `organization` count once; a witness naming none is an
 organization of its own. It holds for every history, the hub's own and those it
-follows (SPECIFICATION.md of WWCP POI, section 10.6). While a history keeps
+follows (SPECIFICATION.md of WWCP POI, section 10.6). A history without
+checkpoints drops no commits then, as no witness signed anything: the hub makes
+no checkpoints of the roaming networks it makes, so their stores keep growing
+until checkpoints signed by witnesses come. While a history keeps
 commits only for want of these signatures, its store keeps growing: the log
 says so once, tagged `poi` and `store`, and once more when it no longer does.
 The list of the roaming networks marks it "store keeps growing", the page of

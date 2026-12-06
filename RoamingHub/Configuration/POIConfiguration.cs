@@ -71,7 +71,8 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// "key": { ... } } ] }. A history then compacts only to a checkpoint carrying, besides the quorum of the operator, the
     /// valid signatures of at least that many trusted witness organizations, each under the key named for its witness;
     /// the witnesses of one organization count once, and a witness naming none is an organization of its own. Until such
-    /// a checkpoint is there, the store keeps growing, which the log says. It holds for every history, the hub's own and
+    /// a checkpoint is there, the store keeps growing, which the log says; a history without checkpoints drops no commits
+    /// at all, as no witness signed anything. It holds for every history, the hub's own and
     /// those it follows (SPECIFICATION.md of WWCP POI, section 10.6). More required than organizations named, a key that
     /// may not sign as a party, a key named twice, or a witness named of two organizations stops the start.
     /// </para>
