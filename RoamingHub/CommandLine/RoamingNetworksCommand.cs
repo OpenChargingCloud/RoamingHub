@@ -185,6 +185,10 @@ namespace cloud.charging.open.RoamingHub.CommandLine
                 foreach (var waiting in cli.Hub.WaitingHereOf(network.Id))
                     lines.Add($"  waits for somebody here: {waiting}");
 
+                // Whether its store keeps growing, as its compaction waits for witnesses; a copy of one followed as well.
+                if (cli.Hub.WaitingForWitnessesOf(network.Id) is CompactionWitnessWait wait)
+                    lines.Add($"  waits for witnesses: {wait.Text}");
+
             }
 
             // The ones of other servers, with those that have no copy here yet.

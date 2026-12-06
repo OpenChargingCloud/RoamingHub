@@ -10,6 +10,8 @@ import { loadOrigins, templateSegments, type Origin, type Origins } from './poiO
 import { mountNetworkKeys, type Mounted } from './poiShareholders';
 import { loadTrustAnchor, trustAnchorCard, type TrustAnchor } from './poiTrustAnchor';
 import { epochCard, loadEpochs, type Epochs } from './poiEpochs';
+import { compactionCard, loadCompaction } from './poiCompaction';
+import type { CompactionWait } from '../api/client';
 import { loadPriceStatements, priceStatementsCard, signedPricesCard, type PriceStatement } from './poiPrices';
 import { evTalerCard, evTalerMerchantCardOf, loadEVTaler, type EVTalerAt } from './poiEVTaler';
 import { copyText } from '@node/ui';
@@ -838,6 +840,9 @@ export const poiNetworkPage: Page = {
         let epochs:     Epochs | null            = null;
         let prices:     PriceStatement[] | null  = null;
 
+        // Whether its store keeps growing as its compaction waits for witnesses, asked of the hub.
+        let compaction: CompactionWait | null    = null;
+
         // Who holds the keys of its operator, and what waits for them: drawn by itself into an element of its own,
         // which is another one once the roaming network could not be loaded in between.
         let keysHost:   HTMLElement | null       = null;
@@ -882,6 +887,8 @@ export const poiNetworkPage: Page = {
                                               </div>`)}
                                       </div>
                                   </section>
+
+                                  ${compaction ? compactionCard(compaction) : nothing}
 
                                   ${anchor ? trustAnchorCard(anchor, copied, () => void copyText(anchor!.uri).then(said => { copied = said; draw(); })) : nothing}
 
@@ -928,6 +935,13 @@ export const poiNetworkPage: Page = {
             void loadEpochs(path, ask.signal).then(found => {
                 if (!cancelled && ask === asking) {
                     epochs = found;
+                    draw();
+                }
+            });
+
+            void loadCompaction(roamingNetworkId).then(found => {
+                if (!cancelled && ask === asking) {
+                    compaction = found;
                     draw();
                 }
             });

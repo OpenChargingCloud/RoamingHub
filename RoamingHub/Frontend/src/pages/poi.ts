@@ -1,4 +1,4 @@
-import { api, type PartySegment, type PublicKey } from '../api/client';
+import { api, type CompactionWait, type PartySegment, type PublicKey } from '../api/client';
 import { poiBase, poiList, poiURL, textOf, type Address, type ChargingPool, type Entity, type ListPart, type Query, type Summary } from '../api/poi';
 import { auth } from '../auth';
 import { mountHubKeys, type Mounted } from './poiShareholders';
@@ -105,9 +105,9 @@ interface ListOptions<T> {
     /** The head of the table. */
     head:         TemplateResult;
     /** A row of the table; the path of the list, to lead to the page of an entry below it, and what is noted of the entry. */
-    row:          (entry: T, roamingNetworkId: string, path: string, notes: string[]) => TemplateResult;
+    row:          (entry: T, roamingNetworkId: string, path: string, notes: Note[]) => TemplateResult;
     /** What is noted of the entries, by what makes each the one it is: asked with the list, and left out where it is not told. */
-    notes?:       () => Promise<Record<string, string[]>>;
+    notes?:       () => Promise<Record<string, Note[]>>;
     /** What makes an entry the one it is. */
     key:          (entry: T) => string;
     /** Whether the list can be narrowed to one charging station operator. */
@@ -118,6 +118,35 @@ interface ListOptions<T> {
     mounted?:     (host: HTMLElement) => Mounted;
 }
 
+
+/**
+ * What is noted of an entry of a list: of a roaming network, what waits there for somebody at this hub as a holder of the
+ * keys of its operator, or that its store keeps growing as its compaction waits for witnesses.
+ */
+export interface Note {
+    kind:  'waiting' | 'witnesses';
+    text:  string;
+}
+
+/** What is noted of the roaming networks this hub serves, by their identification: what waits there, and for whom. */
+export async function networkNotes(): Promise<Record<string, Note[]>> {
+
+    const [ waiting, compaction ] = await Promise.all([
+                                        api.poi.waiting().catch(() => ({} as Record<string, string[]>)),
+                                        api.poi.compaction().catch(() => ({} as Record<string, CompactionWait>))
+                                    ]);
+
+    const notes: Record<string, Note[]> = {};
+
+    for (const [ id, texts ] of Object.entries(waiting))
+        (notes[id] ??= []).push(...texts.map(text => ({ kind: 'waiting' as const, text })));
+
+    for (const [ id, wait ] of Object.entries(compaction))
+        (notes[id] ??= []).push({ kind: 'witnesses', text: wait.text });
+
+    return notes;
+
+}
 
 /** A page with a list of the POI API: searched as one types, paged, and its URL kept in the address bar. */
 function listPage<T>(Options: ListOptions<T>): Page {
@@ -143,7 +172,7 @@ function listPage<T>(Options: ListOptions<T>): Page {
             let part:        ListPart<T> | null       = null;
             let problem:     unknown                  = null;
             let operators:   Summary[]                = [];
-            let notes:       Record<string, string[]> = {};
+            let notes:       Record<string, Note[]>   = {};
             let asking:      AbortController | null   = null;
             let typing:      ReturnType<typeof setTimeout> | undefined;
             let cancelled                             = false;
@@ -624,19 +653,22 @@ export const poiNetworksPage: Page = listPage<Summary>({
     placeholder:  'Search the roaming networks ...',
     head:         summaryHead,
     key:          entry => entry['@id'],
-    notes:        () => api.poi.waiting(),
-    row:          (entry, _roamingNetworkId, _path, waits) => html`
+    notes:        networkNotes,
+    row:          (entry, _roamingNetworkId, _path, notes) => html`
         <tr data-network=${entry['@id']}>
             <td>
                 <a href=${entityURL(networkPath(entry['@id']))}><code>${entry['@id']}</code></a>
-                ${waits.length > 0
+                ${notes.some(note => note.kind === 'waiting')
                     ? html`<span class="badge warn poi-waits" title="As a holder of the keys of its operator: decided on its page">waits for somebody here</span>`
+                    : nothing}
+                ${notes.some(note => note.kind === 'witnesses')
+                    ? html`<span class="badge warn poi-store-grows" title="Its compaction waits for the witnesses the configuration names">store keeps growing</span>`
                     : nothing}
             </td>
             <td>${textOf(entry.name)}</td>
             <td class="muted">
                 ${textOf(entry.description)}
-                ${waits.map(waiting => html`<div class="poi-waiting">${waiting}</div>`)}
+                ${notes.map(note => html`<div class=${note.kind === 'waiting' ? 'poi-waiting' : 'poi-witnesses'}>${note.text}</div>`)}
             </td>
         </tr>`,
     below:        navigate => html`${newNetworkCard(navigate)}${newPartyCard(navigate)}`,

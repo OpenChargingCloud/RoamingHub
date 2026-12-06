@@ -460,6 +460,15 @@ namespace cloud.charging.open.RoamingHub.Tests
             var waited       = await Eventually(() => history.WaitsForCompactionWitnesses);
             var rootWaiting  = history.Root.Id;
 
+            // As the hub says it: its API, for the pages of the roaming networks, and its command line.
+            using var http   = Anonymous();
+
+            var apiWaiting   = JObject.Parse(await http.GetStringAsync("api/v1/poi/compaction"))["compaction"] as JObject;
+            String[] cliWaiting;
+
+            using (var cli = new cloud.charging.open.RoamingHub.CommandLine.HubCLI(RoamingHub))
+                cliWaiting = await cli.Execute("roamingNetworks");
+
             Assert.That(history.TryAddCheckpointSignatures(checkpoint!.Id,
                                                            [ new RoamingNetworkCommitSigner(witnessKey, witnessPublicKey.Id, COSEAlgorithm.ES256, RoamingNetworkCommitSignatureRoles.Witness, "witness.example").Sign(checkpoint) ],
                                                            (_, _) => true,
@@ -474,6 +483,8 @@ namespace cloud.charging.open.RoamingHub.Tests
 
             var compacted    = await Eventually(() => history.Root.Id == checkpoint.CommitId && !history.WaitsForCompactionWitnesses);
 
+            var apiNoLonger  = JObject.Parse(await http.GetStringAsync("api/v1/poi/compaction"))["compaction"] as JObject;
+
             String[] lines;
             lock (said) lines = [ .. said ];
 
@@ -485,6 +496,13 @@ namespace cloud.charging.open.RoamingHub.Tests
                 Assert.That(compacted,                              Is.True,  "The history was not compacted to the checkpoint the witness signed.");
                 Assert.That(lines.Count(line => line.Contains("'QW' keeps growing: its latest checkpoint carrying the quorum of the operator is signed by 0 of the 1 trusted witness organizations 'poi.compaction' asks for")), Is.EqualTo(1));
                 Assert.That(lines.Count(line => line.Contains("'QW' no longer waits for witnesses")),  Is.EqualTo(1));
+
+                Assert.That(apiWaiting?["QW"]?["witnessed"]?.Value<Int32>(),          Is.EqualTo(0));
+                Assert.That(apiWaiting?["QW"]?["requiredWitnesses"]?.Value<Int32>(),  Is.EqualTo(1));
+                Assert.That(apiWaiting?["QW"]?["text"]?.Value<String>(),              Does.StartWith("Its store keeps growing: commits are kept until a checkpoint carrying the quorum of the operator is signed by 1 trusted witness organization, the latest one is signed by 0."));
+                Assert.That(cliWaiting,                                               Has.Some.StartsWith("  waits for witnesses: Its store keeps growing"));
+                Assert.That(apiNoLonger,                                              Is.Not.Null);
+                Assert.That(apiNoLonger!.ContainsKey("QW"),                           Is.False, "Still said to wait after the compaction.");
             }
 
         }

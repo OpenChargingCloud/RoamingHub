@@ -59,6 +59,7 @@ namespace cloud.charging.open.RoamingHub
             AddHandler(HTTPPath.Root + "v1/poi/roamingNetworkOperator/holder",              PutNetworkOperatorHolder,   HTTPMethod.PUT);
             AddHandler(HTTPPath.Root + "v1/poi/RNs",                                        PostRoamingNetwork,         HTTPMethod.POST);
             AddHandler(HTTPPath.Root + "v1/poi/waiting",                                    GetWaiting,                 HTTPMethod.GET);
+            AddHandler(HTTPPath.Root + "v1/poi/compaction",                                 GetCompaction,              HTTPMethod.GET);
             AddHandler(HTTPPath.Root + "v1/poi/followed",                                   GetFollowed,                HTTPMethod.GET);
             AddHandler(HTTPPath.Root + "v1/poi/followed",                                   PostFollowed,               HTTPMethod.POST);
             AddHandler(HTTPPath.Root + "v1/poi/followed/{roamingNetworkId}",                DeleteFollowed,             HTTPMethod.DELETE);
@@ -246,6 +247,26 @@ namespace cloud.charging.open.RoamingHub
                                 new JObject(new JProperty("waiting", new JObject(RoamingHub.WaitingHere.
                                                                                      OrderBy(network => network.Key.ToString(), StringComparer.OrdinalIgnoreCase).
                                                                                      Select (network => new JProperty(network.Key.ToString(), new JArray(network.Value)))))))
+               );
+
+        #endregion
+
+        #region (private) GetCompaction(Request)
+
+        /// <summary>
+        /// GET /api/v1/poi/compaction: the roaming networks, made here or followed, whose stores keep growing as their
+        /// compaction waits for the witnesses the "poi" section names, {"compaction": {"{roamingNetworkId}": {"witnessed",
+        /// "requiredWitnesses", "text"}}} - as the last compaction found it; a roaming network that waits for none is not
+        /// named. Public, as the commits kept are served by the POI API anyway.
+        /// </summary>
+        private Task<HTTPResponse> GetCompaction(HTTPRequest Request)
+
+            => Task.FromResult(
+                   JSONResponse(Request,
+                                HTTPStatusCode.OK,
+                                new JObject(new JProperty("compaction", new JObject(RoamingHub.WaitingForWitnesses.
+                                                                                        OrderBy(network => network.Key.ToString(), StringComparer.OrdinalIgnoreCase).
+                                                                                        Select (network => new JProperty(network.Key.ToString(), network.Value.ToJSON()))))))
                );
 
         #endregion

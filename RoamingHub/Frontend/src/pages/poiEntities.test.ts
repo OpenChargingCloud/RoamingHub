@@ -331,6 +331,29 @@ describe('the single things of the points of interest', () => {
 
     });
 
+    it('show whether the store of a roaming network keeps growing as its compaction waits for witnesses', async () => {
+
+        const waits = await open(poiNetworkPage, '/poi/RNs/rn1', null,
+                                 one => one.path === '/poi/compaction'
+                                            ? { compaction: { rn1: { witnessed: 0, requiredWitnesses: 2, text: 'Its store keeps growing: commits are kept until a checkpoint carrying the quorum of the operator is signed by 2 trusted witness organizations, the latest one is signed by 0.' } } }
+                                            : poiAPI(one),
+                                 root => root.querySelector('.poi-compaction') !== null);
+
+        assert.match(waits.querySelector('.poi-compaction h2')!.textContent!,  /Compaction waits for witnesses/);
+        assert.match(waits.querySelector('.poi-compaction')!.textContent!,     /Witness organizations required\s*2/);
+        assert.match(waits.querySelector('.poi-compaction')!.textContent!,     /Signed the latest checkpoint\s*0/);
+
+        // Another roaming network waits, or none does: no card.
+        const other = await open(poiNetworkPage, '/poi/RNs/rn1', null,
+                                 one => one.path === '/poi/compaction'
+                                            ? { compaction: { rn2: { witnessed: 0, requiredWitnesses: 1, text: '…' } } }
+                                            : poiAPI(one),
+                                 root => root.querySelector('.poi-holds') !== null && asked.some(one => one.path === '/poi/compaction'));
+
+        assert.equal(other.querySelector('.poi-compaction'), null);
+
+    });
+
     it('show the trust anchor of a roaming network as a QR code to scan, its URI to copy', async () => {
 
         const root   = await open(poiNetworkPage, '/poi/RNs/rn1', null, poiAPI, root => root.querySelector('.poi-trust-anchor svg') !== null);

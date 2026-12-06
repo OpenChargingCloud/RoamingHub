@@ -18,6 +18,7 @@
 #region Usings
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 using Newtonsoft.Json.Linq;
@@ -154,6 +155,11 @@ namespace cloud.charging.open.RoamingHub
         private POIConfiguration poiConfiguration = new ();
 
         private readonly Lock poiLock = new ();
+
+        /// <summary>
+        /// How many trusted witness organizations signed the checkpoint a history would compact to, while it waits for them.
+        /// </summary>
+        private readonly ConditionalWeakTable<RoamingNetworkHistory, CompactionWitnessWait> waitingForWitnesses = new ();
 
         /// <summary>
         /// How many directories below "poi" could not be read at the start: the roaming networks in them may name
@@ -425,6 +431,48 @@ namespace cloud.charging.open.RoamingHub
 
         #endregion
 
+        #region WaitingForWitnesses / WaitingForWitnessesOf(RoamingNetworkId)
+
+        /// <summary>
+        /// The roaming networks, made here or followed, whose stores keep growing as their compaction waits for the witnesses
+        /// the "poi" section names: commits are kept until a checkpoint carrying the quorum of the operator is signed by
+        /// enough trusted witness organizations. As the last compaction found it; unknown after a start until one ran.
+        /// </summary>
+        public IReadOnlyDictionary<RoamingNetwork_Id, CompactionWitnessWait> WaitingForWitnesses
+        {
+            get
+            {
+
+                RoamingNetworkHistory[] histories;
+
+                lock (poiLock)
+                    histories = [ .. poiHistories ];
+
+                var waiting = new Dictionary<RoamingNetwork_Id, CompactionWitnessWait>();
+
+                foreach (var history in histories)
+                    if (history.WaitsForCompactionWitnesses)
+                        waiting[history.RoamingNetworkId] = waitingForWitnesses.TryGetValue(history, out var wait)
+                                                                ? wait
+                                                                : new CompactionWitnessWait(0, history.Retention.Witnesses?.Required ?? 0);
+
+                return waiting;
+
+            }
+        }
+
+        /// <summary>
+        /// Whether the store of the given roaming network keeps growing as its compaction waits for witnesses: see
+        /// <see cref="WaitingForWitnesses"/>.
+        /// </summary>
+        public CompactionWitnessWait? WaitingForWitnessesOf(RoamingNetwork_Id RoamingNetworkId)
+
+            => WaitingForWitnesses.TryGetValue(RoamingNetworkId, out var wait)
+                   ? wait
+                   : null;
+
+        #endregion
+
         #region (private) WatchStore(History)
 
         /// <summary>
@@ -448,6 +496,9 @@ namespace cloud.charging.open.RoamingHub
             };
 
             History.OnCompactionWitnesses += (history, waits, witnessed) => {
+
+                if (waits)
+                    waitingForWitnesses.AddOrUpdate(history, new CompactionWitnessWait(witnessed, history.Retention.Witnesses?.Required ?? 0));
 
                 if (waits)
                     Log.Warning($"The store of the roaming network '{roamingNetworkId}' keeps growing: its latest checkpoint carrying the quorum of the operator is signed by " +
@@ -791,6 +842,34 @@ namespace cloud.charging.open.RoamingHub
         }
 
         #endregion
+
+    }
+
+
+    /// <summary>
+    /// The store of a roaming network keeps growing, as its compaction waits for the witnesses the "poi" section names.
+    /// </summary>
+    /// <param name="Witnessed">How many trusted witness organizations signed the checkpoint it would compact to.</param>
+    /// <param name="Required">How many must have signed it.</param>
+    public sealed record CompactionWitnessWait(Int32  Witnessed,
+                                               Int32  Required)
+    {
+
+        /// <summary>
+        /// What it means, in one sentence.
+        /// </summary>
+        public String Text
+
+            => $"Its store keeps growing: commits are kept until a checkpoint carrying the quorum of the operator is signed by {Required} trusted witness organization{(Required == 1 ? "" : "s")}, the latest one is signed by {Witnessed}.";
+
+        /// <summary>
+        /// What it is, as the API says it.
+        /// </summary>
+        public JObject ToJSON()
+
+            => new (new JProperty("witnessed",          Witnessed),
+                    new JProperty("requiredWitnesses",  Required),
+                    new JProperty("text",               Text));
 
     }
 

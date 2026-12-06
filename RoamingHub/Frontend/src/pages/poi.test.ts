@@ -151,6 +151,26 @@ describe('the points of interest', () => {
 
     });
 
+    it('say in the list of the roaming networks whose store keeps growing as its compaction waits for witnesses', async () => {
+
+        const root = await open(poiNetworksPage, '/poi/RNs', null,
+                                one => one.path === '/poi/compaction'
+                                           ? { compaction: { rn2: { witnessed: 1, requiredWitnesses: 2, text: 'Its store keeps growing: commits are kept until a checkpoint carrying the quorum of the operator is signed by 2 trusted witness organizations, the latest one is signed by 1.' } } }
+                                           : one.path === '/poi/RNs'
+                                                 ? listOf([ { '@id': 'rn1', name: { en: 'Roaming Network 1' } }, { '@id': 'rn2', name: { en: 'Roaming Network 2' } } ], 2)
+                                                 : poiAPI(one),
+                                root => root.querySelector('tbody') !== null);
+
+        const [ first, second ] = [ ...root.querySelectorAll('tbody tr') ];
+
+        assert.equal(first!.querySelector('.poi-store-grows'),  null);
+        assert.equal(first!.querySelector('.poi-witnesses'),    null);
+        assert.equal(second!.querySelector('.poi-store-grows')!.textContent!.trim(), 'store keeps growing');
+        assert.match(second!.querySelector('.poi-witnesses')!.textContent!, /signed by 2 trusted witness organizations, the latest one is signed by 1/);
+        assert.equal(second!.querySelector('.poi-waits'),       null, 'nothing waits for somebody here');
+
+    });
+
     it('list the charging pools of every operator, with their operators, addresses and EVSEs', async () => {
 
         const root = await open(poiChargingPoolsPage, '/poi/RNs/rn1/CPs', null, poiAPI, root => root.querySelector('tbody') !== null);

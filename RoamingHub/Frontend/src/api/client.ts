@@ -370,6 +370,16 @@ export interface NetworkOperatorUpdate {
 }
 
 /** A roaming network of another server this hub follows: where, whether it is connected, and how far its copy is. */
+/** The store of a roaming network keeps growing, as its compaction waits for the witnesses the configuration names. */
+export interface CompactionWait {
+    /** How many trusted witness organizations signed the checkpoint it would compact to. */
+    witnessed:          number;
+    /** How many must have signed it. */
+    requiredWitnesses:  number;
+    /** What it means, in one sentence. */
+    text:               string;
+}
+
 export interface FollowedNetwork {
     '@id':        string;
     url:          string;
@@ -554,6 +564,12 @@ export const api = {
          * found it when it looked last: a roaming network nothing waits in is not named.
          */
         waiting:  () => request<{ waiting: Record<string, string[]> }>('GET', '/poi/waiting').then(answer => answer.waiting ?? {}),
+
+        /**
+         * The roaming networks, made here or followed, whose stores keep growing as their compaction waits for the
+         * witnesses the configuration names, as the last compaction found it: one that waits for none is not named.
+         */
+        compaction: () => request<{ compaction: Record<string, CompactionWait> }>('GET', '/poi/compaction').then(answer => answer.compaction ?? {}),
 
         /** The roaming networks of other servers this hub follows. */
         followed: {
