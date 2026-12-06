@@ -65,6 +65,16 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// of the holders of the keys of its operator: "none", "approved" - those of the change sets it signed, the
     /// default - or "all" it took. See SHAREHOLDERS.md, phase 6, and RoamingHub.POIConfigured.cs.
     /// </para>
+    /// <para>
+    /// Compaction names the witnesses a history waits for before it drops commits, as compaction drops them for good:
+    /// "compaction": { "requiredWitnesses": 2, "witnesses": [ { "witness": "witness-a.example", "organization": "A",
+    /// "key": { ... } } ] }. A history then compacts only to a checkpoint carrying, besides the quorum of the operator, the
+    /// valid signatures of at least that many trusted witness organizations, each under the key named for its witness;
+    /// the witnesses of one organization count once, and a witness naming none is an organization of its own. Until such
+    /// a checkpoint is there, the store keeps growing, which the log says. It holds for every history, the hub's own and
+    /// those it follows (SPECIFICATION.md of WWCP POI, section 10.6). More required than organizations named, a key that
+    /// may not sign as a party, a key named twice, or a witness named of two organizations stops the start.
+    /// </para>
     /// </remarks>
     /// <param name="RetainCommits">How many revisions behind the head the commits are kept in the store when compacting; 1000 by default.</param>
     /// <param name="CompactAfterLogEntries">After how many entries of its log a history compacts it; 100 000 by default.</param>
@@ -75,6 +85,7 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// <param name="AllowedOrigins">The origins of the web pages of other sites that may open the WebSocket of a history, "https://map.example.org"; none by default.</param>
     /// <param name="URL">Where the POI API of this hub is reached, "https://hub-b.example/poi"; not said by default.</param>
     /// <param name="Follow">The roaming networks of other servers this hub follows; none by default.</param>
+    /// <param name="Compaction">The witnesses a history waits for before it drops commits; none by default.</param>
     public sealed record POIConfiguration(UInt32?                                                                   RetainCommits               = null,
                                           UInt32?                                                                   CompactAfterLogEntries      = null,
                                           UInt32?                                                                   VersionCheckpointInterval   = null,
@@ -83,7 +94,8 @@ namespace cloud.charging.open.RoamingHub.Configuration
                                           IReadOnlyDictionary<String, IReadOnlyList<ChargingStationOperator_Id>>?  StatusRoles                 = null,
                                           IReadOnlyList<String>?                                                    AllowedOrigins              = null,
                                           org.GraphDefined.Vanaheimr.Hermod.HTTP.URL?                               URL                         = null,
-                                          IReadOnlyList<POIFollow>?                                                 Follow                      = null)
+                                          IReadOnlyList<POIFollow>?                                                 Follow                      = null,
+                                          POICompaction?                                                            Compaction                  = null)
     {
 
         #region Data
@@ -144,6 +156,16 @@ namespace cloud.charging.open.RoamingHub.Configuration
         /// </summary>
         public const Int32   MaxAlsoAt             = 16;
 
+        /// <summary>
+        /// The name of the field of the witnesses a history waits for before it drops commits.
+        /// </summary>
+        public const String  CompactionName        = "compaction";
+
+        /// <summary>
+        /// The most witnesses it may name.
+        /// </summary>
+        public const Int32   MaxCompactionWitnesses = 100;
+
         private static readonly RoamingNetworkHistoryRetention  defaults  = new ();
 
         #endregion
@@ -159,7 +181,8 @@ namespace cloud.charging.open.RoamingHub.Configuration
                    RetainCommits              = RetainCommits             ?? defaults.RetainCommits,
                    CompactAfterLogEntries     = CompactAfterLogEntries    ?? defaults.CompactAfterLogEntries,
                    VersionCheckpointInterval  = VersionCheckpointInterval ?? defaults.VersionCheckpointInterval,
-                   RecentVersions             = (Int32?) RecentVersions   ?? defaults.RecentVersions
+                   RecentVersions             = (Int32?) RecentVersions   ?? defaults.RecentVersions,
+                   Witnesses                  = Compaction?.ToCompactionWitnesses()
                };
 
         /// <summary>
@@ -241,6 +264,9 @@ namespace cloud.charging.open.RoamingHub.Configuration
             if (!TryParseFollow(JSON, out var follow, out Error))
                 return false;
 
+            if (!TryParseCompaction(JSON, out var compaction, out Error))
+                return false;
+
             Configuration = new POIConfiguration(retainCommits,
                                                  compactAfterLogEntries,
                                                  versionCheckpointInterval,
@@ -249,7 +275,8 @@ namespace cloud.charging.open.RoamingHub.Configuration
                                                  statusRoles,
                                                  allowedOrigins,
                                                  url,
-                                                 follow);
+                                                 follow,
+                                                 compaction);
             return true;
 
         }
@@ -434,6 +461,136 @@ namespace cloud.charging.open.RoamingHub.Configuration
 
         #endregion
 
+        #region (private static) TryParseCompaction(JSON, out Compaction, out Error)
+
+        /// <summary>
+        /// The witnesses a history waits for before it drops commits, { "requiredWitnesses", "witnesses": [ { "witness",
+        /// "organization"?, "key" } ] }, or the one sentence that says what is wrong with them.
+        /// </summary>
+        private static Boolean TryParseCompaction(JObject                           JSON,
+                                                  out POICompaction?                Compaction,
+                                                  [NotNullWhen(false)] out String?  Error)
+        {
+
+            Compaction  = null;
+            Error       = null;
+
+            if (!JSON.TryGetValue(CompactionName, out var token) || token.Type == JTokenType.Null)
+                return true;
+
+            var path = $"{SectionName}.{CompactionName}";
+
+            if (token is not JObject compactionJSON)
+            {
+                Error = $"'{path}' must be a JSON object, how many trusted witness organizations must have signed a checkpoint a history compacts to, and the witnesses: {{ \"requiredWitnesses\": 2, \"witnesses\": [ {{ \"witness\": \"witness-a.example\", \"organization\": \"A\", \"key\": {{ ... }} }} ] }}.";
+                return false;
+            }
+
+            if (compactionJSON.Properties().FirstOrDefault(property => property.Name is not ("requiredWitnesses" or "witnesses")) is JProperty other)
+            {
+                Error = $"'{path}' says '{other.Name}', which is none of \"requiredWitnesses\" and \"witnesses\".";
+                return false;
+            }
+
+            if (!ConfigurationReader.TryReadUInt32(compactionJSON, "requiredWitnesses", path, 1, (UInt32) MaxCompactionWitnesses, out var requiredWitnesses, out Error))
+                return false;
+
+            if (!requiredWitnesses.HasValue)
+            {
+                Error = $"'{path}.requiredWitnesses' is missing: how many trusted witness organizations must have signed a checkpoint a history compacts to, at least 1; to wait for none, leave '{path}' out.";
+                return false;
+            }
+
+            if (!compactionJSON.TryGetValue("witnesses", out var witnessesToken) ||
+                witnessesToken is not JArray witnessesJSON                        ||
+                witnessesJSON.Count == 0                                          ||
+                witnessesJSON.Any(entry => entry is not JObject))
+            {
+                Error = $"'{path}.witnesses' must be a JSON array of the trusted witnesses, each with its key: [ {{ \"witness\": \"witness-a.example\", \"organization\": \"A\", \"key\": {{ ... }} }} ].";
+                return false;
+            }
+
+            if (witnessesJSON.Count > MaxCompactionWitnesses)
+            {
+                Error = $"'{path}.witnesses' may name at most {MaxCompactionWitnesses} witnesses.";
+                return false;
+            }
+
+            var witnesses  = new List<POICompactionWitness>();
+            var number     = 0;
+
+            foreach (var entry in witnessesJSON.Cast<JObject>())
+            {
+
+                var entryPath = $"{path}.witnesses[{number++}]";
+
+                if (entry.Properties().FirstOrDefault(property => property.Name is not ("witness" or "organization" or "key")) is JProperty otherField)
+                {
+                    Error = $"'{entryPath}' says '{otherField.Name}', which is none of \"witness\", \"organization\" and \"key\".";
+                    return false;
+                }
+
+                if (!ConfigurationReader.TryReadString(entry, "witness",      entryPath, 256, out var witness,      out Error) ||
+                    !ConfigurationReader.TryReadString(entry, "organization", entryPath, 256, out var organization, out Error))
+                {
+                    return false;
+                }
+
+                if (witness is null)
+                {
+                    Error = $"'{entryPath}.witness' is missing: the witness, as its signatures name it.";
+                    return false;
+                }
+
+                if (entry["key"] is not JObject keyJSON)
+                {
+                    Error = $"'{entryPath}.key' is missing or no JSON object: the public key of the witness '{witness}', as WWCP POI writes it.";
+                    return false;
+                }
+
+                if (!POIPublicKey.TryParse(keyJSON, out var key, out var keyError))
+                {
+                    Error = $"'{entryPath}.key' is no public key of the witness '{witness}': {keyError}";
+                    return false;
+                }
+
+                if (!key.MaySign(POIKeyUsages.Party))
+                {
+                    Error = $"'{entryPath}.key' may not sign as a party, so no signature of the witness '{witness}' under it would count: name a key without usages, or one with \"{POIKeyUsages.Party}\".";
+                    return false;
+                }
+
+                if (witnesses.Any(known => known.Key.Id == key.Id))
+                {
+                    Error = $"'{path}.witnesses' names the key '{key.Id}' twice.";
+                    return false;
+                }
+
+                if (witnesses.FirstOrDefault(known => known.Witness == witness && known.Organization != organization) is POICompactionWitness otherOrganization)
+                {
+                    Error = $"'{path}.witnesses' names the witness '{witness}' of {(otherOrganization.Organization is null ? "no organization" : $"the organization '{otherOrganization.Organization}'")} and of {(organization is null ? "no organization" : $"the organization '{organization}'")}.";
+                    return false;
+                }
+
+                witnesses.Add(new POICompactionWitness(witness, organization, key));
+
+            }
+
+            var compaction = new POICompaction(requiredWitnesses.Value, witnesses);
+
+            if (requiredWitnesses.Value > compaction.Organizations)
+            {
+                Error = $"'{path}.requiredWitnesses' is {requiredWitnesses.Value}, but '{path}.witnesses' names {compaction.Organizations} organization{(compaction.Organizations == 1 ? "" : "s")}, so no checkpoint could ever be signed by enough of them and no history would drop a commit.";
+                return false;
+            }
+
+            Compaction = compaction;
+            return true;
+
+        }
+
+        #endregion
+
         #region (private static) TryParseAllowedOrigins(JSON, out AllowedOrigins, out Error)
 
         /// <summary>
@@ -600,6 +757,9 @@ namespace cloud.charging.open.RoamingHub.Configuration
             if (Follow is not null)
                 json.Add(FollowName, new JArray(Follow.Select(follow => follow.ToJSON())));
 
+            if (Compaction is not null)
+                json.Add(CompactionName, Compaction.ToJSON());
+
             return json;
 
         }
@@ -626,11 +786,86 @@ namespace cloud.charging.open.RoamingHub.Configuration
                         : "") +
                    (EffectiveFollow.Count > 0
                         ? ", following " + String.Join(", ", EffectiveFollow.Select(follow => $"'{follow.TrustAnchor.Id}'{(follow.Hold ? " to hold the keys of its operator as well" : "")}{(follow.SignCommits switch { POISignCommits.None => ", signing none of its commits by itself", POISignCommits.All => ", signing all of its commits", _ => "" })}"))
+                        : "") +
+                   (Compaction is not null
+                        ? $", compacted only to checkpoints signed by {Compaction.RequiredWitnesses} of the {Compaction.Organizations} witness organization{(Compaction.Organizations == 1 ? "" : "s")} named"
                         : "");
 
         }
 
         #endregion
+
+    }
+
+
+    /// <summary>
+    /// The witnesses the "poi" section has a history wait for before it drops commits (SPECIFICATION.md of WWCP POI,
+    /// section 10.6).
+    /// </summary>
+    /// <param name="RequiredWitnesses">How many trusted witness organizations must have signed a checkpoint a history compacts to.</param>
+    /// <param name="Witnesses">The witnesses trusted, each with its key and organization.</param>
+    public sealed record POICompaction(UInt32                               RequiredWitnesses,
+                                       IReadOnlyList<POICompactionWitness>  Witnesses)
+    {
+
+        /// <summary>
+        /// How many organizations the witnesses are of: a witness naming none is one of its own.
+        /// </summary>
+        public Int32 Organizations
+
+            => Witnesses.Select(witness => witness.Organization ?? $"id:{witness.Witness}").
+                         Distinct(StringComparer.Ordinal).
+                         Count();
+
+        /// <summary>
+        /// The witnesses as the retention of a history takes them.
+        /// </summary>
+        public CompactionWitnesses ToCompactionWitnesses()
+
+            => new ((Int32) RequiredWitnesses,
+                    [ .. Witnesses.Select(witness => new TrustedWitness(witness.Witness, witness.Key)) ],
+                    Witnesses.Where  (witness => witness.Organization is not null).
+                              DistinctBy(witness => witness.Witness).
+                              ToDictionary(witness => witness.Witness, witness => witness.Organization!, StringComparer.Ordinal));
+
+        /// <summary>
+        /// The entry as it is written to the file.
+        /// </summary>
+        public JObject ToJSON()
+
+            => new (new JProperty("requiredWitnesses", RequiredWitnesses),
+                    new JProperty("witnesses",         new JArray(Witnesses.Select(witness => witness.ToJSON()))));
+
+    }
+
+
+    /// <summary>
+    /// A witness the "poi" section trusts for compaction.
+    /// </summary>
+    /// <param name="Witness">The witness, as its signatures name it.</param>
+    /// <param name="Organization">Its organization; it is one of its own when null.</param>
+    /// <param name="Key">The key trusted for it.</param>
+    public sealed record POICompactionWitness(String        Witness,
+                                              String?       Organization,
+                                              POIPublicKey  Key)
+    {
+
+        /// <summary>
+        /// The entry as it is written to the file.
+        /// </summary>
+        public JObject ToJSON()
+        {
+
+            var json = new JObject(new JProperty("witness", Witness));
+
+            if (Organization is not null)
+                json.Add("organization", Organization);
+
+            json.Add("key", Key.ToJSON());
+
+            return json;
+
+        }
 
     }
 

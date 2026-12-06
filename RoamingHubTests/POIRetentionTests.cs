@@ -26,6 +26,8 @@ using NUnit.Framework;
 using org.GraphDefined.Vanaheimr.Aegir;
 using org.GraphDefined.Vanaheimr.Illias;
 
+using Org.BouncyCastle.Crypto.Parameters;
+
 using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.POI;
 using cloud.charging.open.protocols.WWCP.Node.TestKit;
@@ -113,6 +115,99 @@ namespace cloud.charging.open.RoamingHub.Tests
         {
 
             var json = new JObject(new JProperty(POIConfiguration.SectionName, new JObject(new JProperty(Field, JToken.Parse(Value)))));
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(RoamingHubConfiguration.TryParse(json, out _, out var error), Is.False);
+                Assert.That(error,                                                         Does.Contain(Said));
+            }
+
+        }
+
+        #endregion
+
+        #region ACompactionSectionIsReadAndWrittenAgain()
+
+        [Test]
+        public void ACompactionSectionIsReadAndWrittenAgain()
+        {
+
+            var keyA1    = POIPublicKey.From(POITests.NewKey(COSECurve.P256));
+            var keyA2    = POIPublicKey.From(POITests.NewKey(COSECurve.P256));
+            var keyB     = POIPublicKey.From(POITests.NewKey(COSECurve.P256));
+
+            var section  = new JObject(
+                               new JProperty(POIConfiguration.CompactionName, new JObject(
+                                   new JProperty("requiredWitnesses", 2),
+                                   new JProperty("witnesses", new JArray(
+                                       new JObject(new JProperty("witness", "witness-a1.example"), new JProperty("organization", "A"), new JProperty("key", keyA1.ToJSON())),
+                                       new JObject(new JProperty("witness", "witness-a2.example"), new JProperty("organization", "A"), new JProperty("key", keyA2.ToJSON())),
+                                       new JObject(new JProperty("witness", "witness-b.example"),                                      new JProperty("key", keyB. ToJSON()))
+                                   ))
+                               ))
+                           );
+
+            Assert.That(RoamingHubConfiguration.TryParse(new JObject(new JProperty(POIConfiguration.SectionName, section)), out var configuration, out var error), Is.True, error);
+
+            var witnesses = configuration!.POI!.EffectiveRetention.Witnesses;
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(witnesses,                                              Is.Not.Null);
+                Assert.That(witnesses!.Required,                                    Is.EqualTo(2));
+                Assert.That(witnesses.Witnesses.Select(witness => witness.Key.Id),  Is.EqualTo(new[] { keyA1.Id, keyA2.Id, keyB.Id }));
+                Assert.That(witnesses.Organizations,                                Is.EquivalentTo(new Dictionary<String, String> { ["witness-a1.example"] = "A", ["witness-a2.example"] = "A" }));
+                Assert.That(configuration.POI.Compaction!.Organizations,            Is.EqualTo(2));
+                Assert.That(JToken.DeepEquals(configuration.ToJSON()[POIConfiguration.SectionName], section), Is.True);
+                Assert.That(configuration.ToString(),                               Does.Contain("compacted only to checkpoints signed by 2 of the 2 witness organizations named"));
+            }
+
+        }
+
+        #endregion
+
+        #region ACompactionSectionThatIsWrongIsNamed(Case, Said)
+
+        [TestCase("no number",           "'poi.compaction.requiredWitnesses' is missing")]
+        [TestCase("zero",                "'poi.compaction.requiredWitnesses' must be between 1 and")]
+        [TestCase("no witnesses",        "'poi.compaction.witnesses' must be a JSON array of the trusted witnesses")]
+        [TestCase("other field",         "'poi.compaction' says 'trustedWitnesses', which is none of")]
+        [TestCase("no witness",          "'poi.compaction.witnesses[0].witness' is missing")]
+        [TestCase("no key",              "'poi.compaction.witnesses[0].key' is missing or no JSON object")]
+        [TestCase("key not of a party",  "'poi.compaction.witnesses[0].key' may not sign as a party")]
+        [TestCase("key twice",           "'poi.compaction.witnesses' names the key '")]
+        [TestCase("two organizations",   "'poi.compaction.witnesses' names the witness 'witness-a.example' of the organization 'A' and of the organization 'B'.")]
+        [TestCase("too few",             "'poi.compaction.requiredWitnesses' is 2, but 'poi.compaction.witnesses' names 1 organization, so no checkpoint could ever be signed by enough of them")]
+        public void ACompactionSectionThatIsWrongIsNamed(String Case, String Said)
+        {
+
+            var key     = POIPublicKey.From(POITests.NewKey(COSECurve.P256)).ToJSON();
+            var other   = POIPublicKey.From(POITests.NewKey(COSECurve.P256)).ToJSON();
+            var status  = POIPublicKey.From(POITests.NewKey(COSECurve.P256), Usages: [ POIKeyUsages.StatusStatements ]).ToJSON();
+
+            static JObject Witness(String Name, String? Organization, JObject? Key)
+            {
+                var json = new JObject(new JProperty("witness", Name));
+                if (Organization is not null) json.Add("organization", Organization);
+                if (Key          is not null) json.Add("key",          Key);
+                return json;
+            }
+
+            var compaction = Case switch {
+                "no number"           => new JObject(new JProperty("witnesses", new JArray(Witness("witness-a.example", null, key)))),
+                "zero"                => new JObject(new JProperty("requiredWitnesses", 0), new JProperty("witnesses", new JArray(Witness("witness-a.example", null, key)))),
+                "no witnesses"        => new JObject(new JProperty("requiredWitnesses", 1), new JProperty("witnesses", new JArray())),
+                "other field"         => new JObject(new JProperty("requiredWitnesses", 1), new JProperty("trustedWitnesses", new JArray())),
+                "no witness"          => new JObject(new JProperty("requiredWitnesses", 1), new JProperty("witnesses", new JArray(new JObject(new JProperty("key", key))))),
+                "no key"              => new JObject(new JProperty("requiredWitnesses", 1), new JProperty("witnesses", new JArray(Witness("witness-a.example", null, null)))),
+                "key not of a party"  => new JObject(new JProperty("requiredWitnesses", 1), new JProperty("witnesses", new JArray(Witness("witness-a.example", null, status)))),
+                "key twice"           => new JObject(new JProperty("requiredWitnesses", 1), new JProperty("witnesses", new JArray(Witness("witness-a.example", null, key), Witness("witness-b.example", null, (JObject) key.DeepClone())))),
+                "two organizations"   => new JObject(new JProperty("requiredWitnesses", 1), new JProperty("witnesses", new JArray(Witness("witness-a.example", "A", key), Witness("witness-a.example", "B", other)))),
+                "too few"             => new JObject(new JProperty("requiredWitnesses", 2), new JProperty("witnesses", new JArray(Witness("witness-a.example", "A", key), Witness("witness-b.example", "A", other)))),
+                _                     => throw new ArgumentException(Case)
+            };
+
+            var json = new JObject(new JProperty(POIConfiguration.SectionName, new JObject(new JProperty(POIConfiguration.CompactionName, compaction))));
 
             using (Assert.EnterMultipleScope())
             {
@@ -260,6 +355,136 @@ namespace cloud.charging.open.RoamingHub.Tests
             finally
             {
                 await again.DisposeAsync();
+            }
+
+        }
+
+        #endregion
+
+    }
+
+    #endregion
+
+
+    #region POICompactionWitnessesTests
+
+    /// <summary>
+    /// A hub whose "poi" section names compaction witnesses: a history with a checkpoint drops no commits until a trusted
+    /// witness signed one, says so in the log while its store keeps growing, and once more when it no longer does.
+    /// </summary>
+    public class POICompactionWitnessesTests : ARoamingHubTests
+    {
+
+        private static readonly ECPrivateKeyParameters  witnessKey   = POITests.NewKey(COSECurve.P256);
+        private static readonly POIPublicKey            witnessPublicKey = POIPublicKey.From(witnessKey);
+
+        #region Configuration
+
+        protected override JObject Configuration
+        {
+            get
+            {
+                var configuration = TestRoamingHubs.Offline;
+                configuration[POIConfiguration.SectionName] = new JObject(
+                                                                   new JProperty("retainCommits",              1),
+                                                                   new JProperty("compactAfterLogEntries",     2),
+                                                                   new JProperty(POIConfiguration.CompactionName, new JObject(
+                                                                       new JProperty("requiredWitnesses", 1),
+                                                                       new JProperty("witnesses", new JArray(
+                                                                           new JObject(new JProperty("witness", "witness.example"),
+                                                                                       new JProperty("key",     witnessPublicKey.ToJSON()))
+                                                                       ))
+                                                                   ))
+                                                               );
+                return configuration;
+            }
+        }
+
+        #endregion
+
+        #region (static) Eventually(Condition)
+
+        private static async Task<Boolean> Eventually(Func<Boolean> Condition)
+        {
+
+            for (var i = 0; i < 200; i++)
+            {
+
+                if (Condition())
+                    return true;
+
+                await Task.Delay(25);
+
+            }
+
+            return Condition();
+
+        }
+
+        #endregion
+
+
+        #region AHistoryWaitsForTheWitnessesBeforeItDropsCommits()
+
+        [Test]
+        public async Task AHistoryWaitsForTheWitnessesBeforeItDropsCommits()
+        {
+
+            var said     = new List<String>();
+            RoamingHub.Log.OnLogged += entry => { lock (said) said.Add(entry.Message); };
+
+            var id       = RoamingNetwork_Id.Parse("QW");
+
+            Assert.That(RoamingHub.CreateRoamingNetwork(id).Success,                         Is.True);
+            Assert.That(RoamingHub.POI.TryGetRoamingNetworkHistory(id, out var history),     Is.True);
+
+            var genesis  = history!.Root;
+
+            void Added(Int32 Number)
+            {
+                var added = POITests.AddedParty(RoamingHub, id.ToString(), $"DE*QW{Number}");
+                Assert.That(added.Status, Is.EqualTo(RoamingNetworkPartyStatus.Added), added.Message);
+            }
+
+            Added(1);
+
+            // Signed by the operator, whose keys this hub holds: the checkpoint carries its quorum.
+            history.CheckpointSigners = [ RoamingHub.NetworkOperator.CommitSigner(history.Head.RoamingNetwork)! ];
+
+            Assert.That(history.TryMakeCheckpoint(out var checkpoint, out var checkpointError), Is.True, checkpointError);
+            Assert.That(history.HasOperatorQuorumOnCheckpoint(checkpoint!),                     Is.True);
+
+            for (var i = 2; i <= 4; i++)
+                Added(i);
+
+            var waited       = await Eventually(() => history.WaitsForCompactionWitnesses);
+            var rootWaiting  = history.Root.Id;
+
+            Assert.That(history.TryAddCheckpointSignatures(checkpoint!.Id,
+                                                           [ new RoamingNetworkCommitSigner(witnessKey, witnessPublicKey.Id, COSEAlgorithm.ES256, RoamingNetworkCommitSignatureRoles.Witness, "witness.example").Sign(checkpoint) ],
+                                                           (_, _) => true,
+                                                           out _,
+                                                           out _,
+                                                           out var signatureError),
+                        Is.True,
+                        signatureError);
+
+            for (var i = 5; i <= 7; i++)
+                Added(i);
+
+            var compacted    = await Eventually(() => history.Root.Id == checkpoint.CommitId && !history.WaitsForCompactionWitnesses);
+
+            String[] lines;
+            lock (said) lines = [ .. said ];
+
+            using (Assert.EnterMultipleScope())
+            {
+                Assert.That(history.Retention.Witnesses?.Required,  Is.EqualTo(1));
+                Assert.That(waited,                                 Is.True,  "The history did not say it waits for the witnesses.");
+                Assert.That(rootWaiting,                            Is.EqualTo(genesis.Id), "Commits were dropped before a witness signed a checkpoint.");
+                Assert.That(compacted,                              Is.True,  "The history was not compacted to the checkpoint the witness signed.");
+                Assert.That(lines.Count(line => line.Contains("'QW' keeps growing: its latest checkpoint carrying the quorum of the operator is signed by 0 of the 1 trusted witness organizations 'poi.compaction' asks for")), Is.EqualTo(1));
+                Assert.That(lines.Count(line => line.Contains("'QW' no longer waits for witnesses")),  Is.EqualTo(1));
             }
 
         }

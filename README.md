@@ -1011,6 +1011,18 @@ and proved as before, `GET /poi/RNs/<id>/history/commits/<commitId>` and
 drops them for good. What a store could not do, e.g. compact, is in the log,
 tagged `poi` and `store`.
 
+As compaction drops commits for good, `compaction` may name the witnesses a
+history waits for: it then compacts only to a checkpoint carrying, besides the
+quorum of the operator, the valid signatures of at least `requiredWitnesses`
+trusted witness organizations, each under the key named for its witness. The
+witnesses of one `organization` count once; a witness naming none is an
+organization of its own. It holds for every history, the hub's own and those it
+follows (SPECIFICATION.md of WWCP POI, section 10.6). While a history keeps
+commits only for want of these signatures, its store keeps growing: the log
+says so once, tagged `poi` and `store`, and once more when it no longer does.
+More required than organizations named, a key that may not sign as a party, a
+key named twice or a witness named of two organizations stops the start.
+
 ```json
 "poi": {
   "retainCommits":              1000,
@@ -1021,7 +1033,9 @@ tagged `poi` and `store`.
   "statusRoles":                { "gef-feed": [ "DE*GEF" ] },
   "allowedOrigins":             [ "https://map.example.org" ],
   "url":                        "https://hub-b.example/poi",
-  "follow":                     [ { "trustAnchor": "https://hub-a.example/poi/RNs/QA/trustAnchor/…", "hold": true, "signCommits": "approved", "alsoAt": [ "https://hub-c.example/poi/RNs/QA" ] } ]
+  "follow":                     [ { "trustAnchor": "https://hub-a.example/poi/RNs/QA/trustAnchor/…", "hold": true, "signCommits": "approved", "alsoAt": [ "https://hub-c.example/poi/RNs/QA" ] } ],
+  "compaction":                 { "requiredWitnesses": 2, "witnesses": [ { "witness": "witness-a.example", "organization": "A", "key": { "@id": "…", "key": "…" } },
+                                                                         { "witness": "witness-b.example", "organization": "B", "key": { "@id": "…", "key": "…" } } ] }
 }
 ```
 

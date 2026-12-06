@@ -429,7 +429,8 @@ namespace cloud.charging.open.RoamingHub
 
         /// <summary>
         /// Say in the log what the store of the given history could not do, e.g. keep a status update or compact the
-        /// log: the history goes on, in memory.
+        /// log: the history goes on, in memory. Say as well when its compaction begins or ceases to wait for the witnesses
+        /// of the "poi" section, once each time.
         /// </summary>
         private void WatchStore(RoamingNetworkHistory History)
         {
@@ -443,6 +444,19 @@ namespace cloud.charging.open.RoamingHub
 
                 else
                     Log.Error($"The store of the roaming network '{roamingNetworkId}': {description}", "poi", "store");
+
+            };
+
+            History.OnCompactionWitnesses += (history, waits, witnessed) => {
+
+                if (waits)
+                    Log.Warning($"The store of the roaming network '{roamingNetworkId}' keeps growing: its latest checkpoint carrying the quorum of the operator is signed by " +
+                                $"{witnessed} of the {history.Retention.Witnesses?.Required} trusted witness organizations '{POIConfiguration.SectionName}.{POIConfiguration.CompactionName}' asks for, " +
+                                 "so its commits are kept until witnesses sign one.",
+                                "poi", "store");
+
+                else
+                    Log.Info($"The store of the roaming network '{roamingNetworkId}' no longer waits for witnesses: it was compacted to a checkpoint they signed.", "poi", "store");
 
             };
 
