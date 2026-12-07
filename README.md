@@ -327,6 +327,16 @@ A peer in a test network, or on the same machine, needs its network allowed
 here - `"127.0.0.0/8 => ALLOW"` for one on this host; a rule that is none stops
 the start and says which.
 
+A peer reached over HTTPS is judged by its certificate at every handshake, as
+a name server is - see below: issued for the name or address it is reached at,
+and chaining to a root this machine trusts or to a TLS root of the hub's store
+kept for `ocpi`. Whether the certificate or a CA above it is revoked is asked
+online, of the revocation list or OCSP responder it names, for at most three
+seconds: what is revoked is refused, what could not be asked in time is not
+held against it, so a responder out of reach does not cut the peers off
+(POI3-ISSUES.md S30). A refused peer, and one showing another certificate than
+before, is written into the log, tagged `ocpi` and `certificates`.
+
 ```json
 {
   "dns": { "enabled": true, "servers": [ { "address": "9.9.9.9" } ], "useCache": true },
@@ -526,8 +536,8 @@ the identity its web interface shows over HTTPS, and none of the seven of ISO
 
 | Kind | |
 |---|---|
-| `tlsRoot` | what a time server, or a name server over TLS or HTTPS, may chain to - kept for `nts`, `dns` or both |
-| `tlsServer` | a server's own certificate, kept to hold the server to by its fingerprint - for `nts`, `dns` or both |
+| `tlsRoot` | what a time server, a name server over TLS or HTTPS, or an OCPI peer over HTTPS may chain to - kept for `nts`, `dns`, `ocpi` or several of them |
+| `tlsServer` | a server's own certificate, kept to hold the server to by its fingerprint - for `nts`, `dns` or both; `ocpi` is offered as well, and holds no peer to one yet |
 | `clientRoot` | what a client connecting to this hub will have to chain to - the root, or the CA that issues the clients |
 | `tlsIdentity` | who this hub is to a server that asks, with its private key - looked after on the **Identities** page, as every certificate with a key is |
 | `tlsServerIdentity` | what the web interface, the JSON API and the sign-in show over HTTPS, with its private key, where the `web` section says `"tls": { "certificate": "store" }` or the command line `--https` |
@@ -1106,6 +1116,9 @@ relative to the configuration file. The password of the machine certificate
 may be in the file as `clientCertificatePassword`, better in the environment
 variable named; without `trustedCertificates` the operating system checks the
 certificate of the Mobilithek, which its own certification authority signed.
+Either way whether it is revoked is asked online, for at most three seconds:
+what is revoked is not pushed to, what could not be asked in time is not held
+against it (POI3-ISSUES.md S30).
 The section is read once at the start; the banner then tells a `DATEX II`
 line for every network it names - where it is pulled and where it is pushed
 to, or that it is not made yet.

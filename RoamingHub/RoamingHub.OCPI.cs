@@ -17,11 +17,14 @@
 
 #region Usings
 
+using System.Net.Security;
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography.X509Certificates;
 
 using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 
 using cloud.charging.open.protocols.OCPI;
@@ -81,6 +84,13 @@ namespace cloud.charging.open.RoamingHub
         /// directory of the configuration file.
         /// </summary>
         public const String  OCPIDirectoryName  = "ocpi";
+
+        /// <summary>
+        /// What the certificate of an OCPI peer is judged for, and remembered
+        /// under: a TLS root of the certificate store marked "ocpi" vouches for
+        /// a peer the machine's roots do not - see <see cref="JudgeOCPIPeer"/>.
+        /// </summary>
+        public const String  OCPICertificateUsage  = "ocpi";
 
         /// <summary>
         /// The traffic appended to disk, or null where the configuration did
@@ -336,6 +346,11 @@ namespace cloud.charging.open.RoamingHub
             // a name resolves to, at the moment it is connected to.
             ocpiAPI.RemoteNetworkAcl = ocpiSettings.EffectivePeerNetworks;
 
+            // A peer's certificate is judged as the servers of the node are,
+            // for every peer: the library refuses every certificate of a peer
+            // given no validator of its own, and asks no revocation.
+            ocpiAPI.RemoteCertificateValidator = JudgeOCPIPeer;
+
             if (ocpiSettings.PeerNetworks is { Count: > 0 } peerNetworks)
                 Log.Info($"OCPI: peers are reached on the public internet, and as these rules say first: {String.Join("; ", peerNetworks)}.", "ocpi", "security");
 
@@ -412,6 +427,52 @@ namespace cloud.charging.open.RoamingHub
                 $"its partners find it at {OCPIVersionsURL} and its files are below '{OCPIDirectory}'.",
                 "ocpi"
             );
+
+        }
+
+        #endregion
+
+        #region (private) JudgeOCPIPeer(Sender, Certificate, Chain, Client, PolicyErrors)
+
+        /// <summary>
+        /// Whether to go ahead with a connection to an OCPI peer that showed
+        /// this certificate: as the node judges a server - see
+        /// <see cref="WWCPNode.JudgeServer"/> - for <see cref="OCPICertificateUsage"/>.
+        /// </summary>
+        /// <remarks>
+        /// Issued for the peer's name, and its chain ending at a root this
+        /// machine trusts or at a TLS root of the certificate store kept for
+        /// "ocpi". Revocation is asked online for at most
+        /// <see cref="WWCPNode.RevocationWait"/>: what is revoked is refused,
+        /// what could not be asked in time is not held against it, so a CA
+        /// whose OCSP responder or CRL is out of reach does not cut the peers
+        /// off. A refusal, and another certificate than the peer showed
+        /// before, is written into the log.
+        /// </remarks>
+        private TLSValidationResult JudgeOCPIPeer(Object             Sender,
+                                                  X509Certificate2?  Certificate,
+                                                  X509Chain?         Chain,
+                                                  IHTTPClient        Client,
+                                                  SslPolicyErrors    PolicyErrors)
+        {
+
+            // The name the handshake was for: a module endpoint may be on
+            // another host than the versions URL of the client asking.
+            var server     = Sender is SslStream { TargetHostName: { Length: > 0 } targetHost }
+                                 ? targetHost
+                                 : Client.RemoteURL.Host.ToString();
+
+            var judgement  = JudgeServer(OCPICertificateUsage,
+                                         server,
+                                         Pins:          null,
+                                         Certificate:   Certificate,
+                                         Chain:         Chain,
+                                         PolicyErrors:  PolicyErrors,
+                                         Evidence:      false);
+
+            return judgement.Accepted
+                       ? TLSValidationResult.Success()
+                       : TLSValidationResult.Failed($"The OCPI peer {server}: {WhyRefused(judgement)}");
 
         }
 

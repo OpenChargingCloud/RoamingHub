@@ -18,6 +18,7 @@
 #region Usings
 
 using System.Text;
+using System.Security.Cryptography.X509Certificates;
 
 using Newtonsoft.Json.Linq;
 
@@ -104,7 +105,7 @@ namespace cloud.charging.open.RoamingHub.Tests
         #endregion
 
 
-        #region (static) Start(Role = "CPO", PartyId = "GEF", Version = "2.2.1", WithHubClientInfo = false)
+        #region (static) Start(Role = "CPO", PartyId = "GEF", Version = "2.2.1", WithHubClientInfo = false, ServerCertificate = null)
 
         /// <summary>
         /// Start one, on a port nobody was listening on a moment ago.
@@ -121,30 +122,35 @@ namespace cloud.charging.open.RoamingHub.Tests
         /// <param name="PartyId">Its party identification.</param>
         /// <param name="Version">The single OCPI version it offers.</param>
         /// <param name="WithHubClientInfo">Whether it offers the HubClientInfo receiver endpoint a hub pushes to.</param>
-        public static Task<StubPeer> Start(String   Role                = "CPO",
-                                           String   PartyId             = "GEF",
-                                           String   Version             = "2.2.1",
-                                           Boolean  WithHubClientInfo   = false)
+        /// <param name="ServerCertificate">The certificate, with its key, it answers over HTTPS with; over HTTP where none is given.</param>
+        public static Task<StubPeer> Start(String             Role                = "CPO",
+                                           String             PartyId             = "GEF",
+                                           String             Version             = "2.2.1",
+                                           Boolean            WithHubClientInfo   = false,
+                                           X509Certificate2?  ServerCertificate   = null)
 
-            => TestPorts.StartedOnAFreshPort(port => Made(port, Role, PartyId, Version, WithHubClientInfo),
+            => TestPorts.StartedOnAFreshPort(port => Made(port, Role, PartyId, Version, WithHubClientInfo, ServerCertificate),
                                              stub => stub.server.Start());
 
         #endregion
 
-        #region (private static) Made(Port, Role, PartyId, Version, WithHubClientInfo)
+        #region (private static) Made(Port, Role, PartyId, Version, WithHubClientInfo, ServerCertificate)
 
         /// <summary>
         /// One on the given port, with its routes, and not yet listening.
         /// </summary>
-        private static StubPeer Made(IPPort   Port,
-                                     String   Role,
-                                     String   PartyId,
-                                     String   Version,
-                                     Boolean  WithHubClientInfo)
+        private static StubPeer Made(IPPort             Port,
+                                     String             Role,
+                                     String             PartyId,
+                                     String             Version,
+                                     Boolean            WithHubClientInfo,
+                                     X509Certificate2?  ServerCertificate)
         {
 
-            var server  = new HTTPServer(IPAddress: IPv4Address.Localhost, TCPPort: Port);
-            var origin  = $"http://127.0.0.1:{Port}";
+            var server  = ServerCertificate is null
+                              ? new HTTPServer(IPAddress: IPv4Address.Localhost, TCPPort: Port)
+                              : new HTTPServer(IPAddress: IPv4Address.Localhost, TCPPort: Port, ServerCertificateSelector: (tcpServer, tcpClient) => ServerCertificate);
+            var origin  = $"{(ServerCertificate is null ? "http" : "https")}://127.0.0.1:{Port}";
             var stub    = new StubPeer(server, $"{origin}/versions");
             var api     = server.AddHTTPAPI(HTTPPath.Root);
 
