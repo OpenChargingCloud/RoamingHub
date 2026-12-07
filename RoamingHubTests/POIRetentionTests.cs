@@ -461,6 +461,62 @@ namespace cloud.charging.open.RoamingHub.Tests
                 Assert.That(history.Head.Commit.Revision,               Is.EqualTo(6UL));
                 Assert.That(said?["witnessed"]?.Value<Int32>(),         Is.EqualTo(0));
                 Assert.That(said?["requiredWitnesses"]?.Value<Int32>(), Is.EqualTo(1));
+                Assert.That(said?["text"]?.Value<String>(),             Does.EndWith("and it has no checkpoint yet."));
+            }
+
+        }
+
+        #endregion
+
+        #region AStoreThatKeepsGrowingIsSaidToAtTheStart()
+
+        /// <summary>
+        /// Whether a store waits for the witnesses is found out when it is loaded, not only by its first compaction after a
+        /// start: the hub says it keeps growing at once (POI3-ISSUES.md W2).
+        /// </summary>
+        [Test]
+        public async Task AStoreThatKeepsGrowingIsSaidToAtTheStart()
+        {
+
+            var id       = RoamingNetwork_Id.Parse("QS");
+
+            Assert.That(RoamingHub.CreateRoamingNetwork(id).Success,                         Is.True);
+            Assert.That(RoamingHub.POI.TryGetRoamingNetworkHistory(id, out var history),     Is.True);
+
+            for (var i = 1; i <= 6; i++)
+            {
+                var added = POITests.AddedParty(RoamingHub, id.ToString(), $"DE*QS{i}");
+                Assert.That(added.Status, Is.EqualTo(RoamingNetworkPartyStatus.Added), added.Message);
+            }
+
+            var waited   = await Eventually(() => history!.WaitsForCompactionWitnesses);
+
+            await RoamingHub.DisposeAsync();
+
+            var again    = await TestPorts.StartedOnFreshPorts(() => TestRoamingHubs.New(Directory, Configuration, Clock));
+
+            try
+            {
+
+                // At once: no commit after the start, so no compaction either.
+                var wait = again.WaitingForWitnessesOf(id);
+
+                Assert.That(again.POI.TryGetRoamingNetworkHistory(id, out var loaded), Is.True);
+
+                using (Assert.EnterMultipleScope())
+                {
+                    Assert.That(waited,                               Is.True, "The history did not say it waits for the witnesses before the restart.");
+                    Assert.That(loaded!.Head.Commit.Revision,         Is.EqualTo(6UL));
+                    Assert.That(loaded.WaitsForCompactionWitnesses,   Is.True, "Not found out at the start.");
+                    Assert.That(wait,                                 Is.Not.Null, "The hub does not say the store keeps growing after a start.");
+                    Assert.That(wait?.NoCheckpoint,                   Is.True);
+                    Assert.That(wait?.Required,                       Is.EqualTo(1));
+                }
+
+            }
+            finally
+            {
+                await again.DisposeAsync();
             }
 
         }

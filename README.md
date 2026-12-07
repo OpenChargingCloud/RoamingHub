@@ -1036,8 +1036,8 @@ says so once, tagged `poi` and `store`, and once more when it no longer does.
 The list of the roaming networks marks it "store keeps growing", the page of
 the roaming network shows how many witness organizations signed and how many
 must, and so do `roamingNetworks` at the command line and
-`GET /api/v1/poi/compaction` - as the last compaction found it, so after a
-start only once one ran.
+`GET /api/v1/poi/compaction` - found out when the store is loaded or made, and
+by every compaction after.
 More required than organizations named, a key that may not sign as a party, a
 key named twice or a witness named of two organizations stops the start.
 

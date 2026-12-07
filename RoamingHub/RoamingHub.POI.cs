@@ -453,8 +453,8 @@ namespace cloud.charging.open.RoamingHub
                 foreach (var history in histories)
                     if (history.WaitsForCompactionWitnesses)
                         waiting[history.RoamingNetworkId] = waitingForWitnesses.TryGetValue(history, out var wait)
-                                                                ? wait
-                                                                : new CompactionWitnessWait(0, history.Retention.Witnesses?.Required ?? 0);
+                                                                ? wait with { NoCheckpoint = history.Checkpoints.Count == 0 }
+                                                                : new CompactionWitnessWait(0, history.Retention.Witnesses?.Required ?? 0, history.Checkpoints.Count == 0);
 
                 return waiting;
 
@@ -478,7 +478,7 @@ namespace cloud.charging.open.RoamingHub
         /// <summary>
         /// Say in the log what the store of the given history could not do, e.g. keep a status update or compact the
         /// log: the history goes on, in memory. Say as well when its compaction begins or ceases to wait for the witnesses
-        /// of the "poi" section, once each time.
+        /// of the "poi" section, once each time - found out at once, and not only by its first compaction.
         /// </summary>
         private void WatchStore(RoamingNetworkHistory History)
         {
@@ -497,10 +497,18 @@ namespace cloud.charging.open.RoamingHub
 
             History.OnCompactionWitnesses += (history, waits, witnessed) => {
 
-                if (waits)
-                    waitingForWitnesses.AddOrUpdate(history, new CompactionWitnessWait(witnessed, history.Retention.Witnesses?.Required ?? 0));
+                var noCheckpoint = history.Checkpoints.Count == 0;
 
                 if (waits)
+                    waitingForWitnesses.AddOrUpdate(history, new CompactionWitnessWait(witnessed, history.Retention.Witnesses?.Required ?? 0, noCheckpoint));
+
+                if (waits && noCheckpoint)
+                    Log.Warning($"The store of the roaming network '{roamingNetworkId}' keeps growing: it has no checkpoint for the {history.Retention.Witnesses?.Required} " +
+                                $"trusted witness organizations '{POIConfiguration.SectionName}.{POIConfiguration.CompactionName}' asks for to sign, " +
+                                 "so its commits are kept until witnesses sign one.",
+                                "poi", "store");
+
+                else if (waits)
                     Log.Warning($"The store of the roaming network '{roamingNetworkId}' keeps growing: its latest checkpoint carrying the quorum of the operator is signed by " +
                                 $"{witnessed} of the {history.Retention.Witnesses?.Required} trusted witness organizations '{POIConfiguration.SectionName}.{POIConfiguration.CompactionName}' asks for, " +
                                  "so its commits are kept until witnesses sign one.",
@@ -510,6 +518,17 @@ namespace cloud.charging.open.RoamingHub
                     Log.Info($"The store of the roaming network '{roamingNetworkId}' no longer waits for witnesses: it was compacted to a checkpoint they signed.", "poi", "store");
 
             };
+
+            // Whether it waits already, rather than once it was compacted the first time: a store that keeps growing
+            // is said to at the start (POI3-ISSUES.md W2).
+            try
+            {
+                History.CheckCompactionWitnesses();
+            }
+            catch (Exception e)
+            {
+                Log.Exception(e, $"The store of the roaming network '{roamingNetworkId}': whether it waits for witnesses could not be found out", "poi", "store");
+            }
 
         }
 
@@ -851,8 +870,10 @@ namespace cloud.charging.open.RoamingHub
     /// </summary>
     /// <param name="Witnessed">How many trusted witness organizations signed the checkpoint it would compact to.</param>
     /// <param name="Required">How many must have signed it.</param>
-    public sealed record CompactionWitnessWait(Int32  Witnessed,
-                                               Int32  Required)
+    /// <param name="NoCheckpoint">Whether the history has no checkpoint yet, which no witness can have signed.</param>
+    public sealed record CompactionWitnessWait(Int32    Witnessed,
+                                               Int32    Required,
+                                               Boolean  NoCheckpoint   = false)
     {
 
         /// <summary>
@@ -860,7 +881,9 @@ namespace cloud.charging.open.RoamingHub
         /// </summary>
         public String Text
 
-            => $"Its store keeps growing: commits are kept until a checkpoint carrying the quorum of the operator is signed by {Required} trusted witness organization{(Required == 1 ? "" : "s")}, the latest one is signed by {Witnessed}.";
+            => NoCheckpoint
+                   ? $"Its store keeps growing: commits are kept until a checkpoint carrying the quorum of the operator is signed by {Required} trusted witness organization{(Required == 1 ? "" : "s")}, and it has no checkpoint yet."
+                   : $"Its store keeps growing: commits are kept until a checkpoint carrying the quorum of the operator is signed by {Required} trusted witness organization{(Required == 1 ? "" : "s")}, the latest one is signed by {Witnessed}.";
 
         /// <summary>
         /// What it is, as the API says it.
