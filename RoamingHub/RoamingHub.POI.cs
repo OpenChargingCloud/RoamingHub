@@ -18,7 +18,9 @@
 #region Usings
 
 using System.Diagnostics.CodeAnalysis;
+using System.Net.Security;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 
 using Newtonsoft.Json.Linq;
@@ -131,6 +133,13 @@ namespace cloud.charging.open.RoamingHub
         /// Where the POI API is, below the base path of this hub.
         /// </summary>
         public const String  POIPathSegment    = "poi";
+
+        /// <summary>
+        /// What the certificate of another hub is judged for, and remembered under, where this hub follows a roaming
+        /// network or asks of its holders and of what waits there: a TLS root of the certificate store marked "poi"
+        /// vouches for a hub the machine's roots do not - see <see cref="WhyPOIServerRefused"/>.
+        /// </summary>
+        public const String  POICertificateUsage  = "poi";
 
         /// <summary>
         /// What the identification of a roaming network made here looks like: letters, digits, '-' and '_', at most
@@ -821,6 +830,47 @@ namespace cloud.charging.open.RoamingHub
         #endregion
 
 
+        #region (private) WhyPOIServerRefused(Server, Certificate, Chain, PolicyErrors)
+
+        /// <summary>
+        /// Why not to go ahead with a connection to another hub that showed this certificate, or null to go ahead: as
+        /// the node judges a server - see <see cref="WWCPNode.JudgeServer"/> - for <see cref="POICertificateUsage"/>.
+        /// </summary>
+        /// <remarks>
+        /// Issued for the hub's name, and its chain ending at a root this machine trusts or at a TLS root of the
+        /// certificate store kept for "poi". Revocation is asked online for at most <see cref="WWCPNode.RevocationWait"/>:
+        /// what is revoked is refused, what could not be asked in time is not held against it, so a CA whose OCSP
+        /// responder or CRL is out of reach does not cut the hubs off. A refusal, and another certificate than the hub
+        /// showed before, is written into the log.
+        /// </remarks>
+        /// <param name="Server">The name or address the hub was reached at.</param>
+        /// <param name="Certificate">The certificate it showed.</param>
+        /// <param name="Chain">The chain this machine built for it.</param>
+        /// <param name="PolicyErrors">What the handshake found wrong with it.</param>
+        private String? WhyPOIServerRefused(String            Server,
+                                            X509Certificate?  Certificate,
+                                            X509Chain?        Chain,
+                                            SslPolicyErrors   PolicyErrors)
+        {
+
+            var judgement = JudgeServer(POICertificateUsage,
+                                        Server,
+                                        Pins:          null,
+                                        Certificate:   Certificate is null or X509Certificate2
+                                                           ? Certificate as X509Certificate2
+                                                           : X509CertificateLoader.LoadCertificate(Certificate.GetRawCertData()),
+                                        Chain:         Chain,
+                                        PolicyErrors:  PolicyErrors,
+                                        Evidence:      false);
+
+            return judgement.Accepted
+                       ? null
+                       : $"The hub {Server}: {WhyRefused(judgement)}";
+
+        }
+
+        #endregion
+
         #region (private) DisposePOI()
 
         /// <summary>
@@ -834,6 +884,8 @@ namespace cloud.charging.open.RoamingHub
 
             // Before the stores of the copies are let go of.
             await StopFollowing();
+
+            Interlocked.Exchange(ref shareholderHTTPClient, null)?.Dispose();
 
             await POI.DisposeAsync();
 

@@ -536,8 +536,8 @@ the identity its web interface shows over HTTPS, and none of the seven of ISO
 
 | Kind | |
 |---|---|
-| `tlsRoot` | what a time server, a name server over TLS or HTTPS, or an OCPI peer over HTTPS may chain to - kept for `nts`, `dns`, `ocpi` or several of them |
-| `tlsServer` | a server's own certificate, kept to hold the server to by its fingerprint - for `nts`, `dns` or both; `ocpi` is offered as well, and holds no peer to one yet |
+| `tlsRoot` | what a time server, a name server over TLS or HTTPS, an OCPI peer or another hub over HTTPS may chain to - kept for `nts`, `dns`, `ocpi`, `poi` or several of them |
+| `tlsServer` | a server's own certificate, kept to hold the server to by its fingerprint - for `nts`, `dns` or both; `ocpi` and `poi` are offered as well, and hold no peer or hub to one yet |
 | `clientRoot` | what a client connecting to this hub will have to chain to - the root, or the CA that issues the clients |
 | `tlsIdentity` | who this hub is to a server that asks, with its private key - looked after on the **Identities** page, as every certificate with a key is |
 | `tlsServerIdentity` | what the web interface, the JSON API and the sign-in show over HTTPS, with its private key, where the `web` section says `"tls": { "certificate": "store" }` or the command line `--https` |
@@ -767,6 +767,17 @@ replaced nor named from here. `roamingNetworks unfollow <id>` or
 followed, whether it is connected and what went wrong last. It is the second
 step of several hubs operating one roaming network together, see
 [SHAREHOLDERS.md](SHAREHOLDERS.md).
+
+Another hub reached over HTTPS - the WebSocket of a history followed, and
+what a hub asks of the holders of a roaming network and of what waits there -
+is judged by its certificate at every handshake, as an OCPI peer is: issued
+for the name or address it is reached at, and chaining to a root this machine
+trusts or to a TLS root of the hub's store kept for `poi`. Whether it is
+revoked is asked online for at most three seconds: what is revoked is refused,
+what could not be asked in time is not held against it (POI3-ISSUES.md S30).
+A refused hub, and one showing another certificate than before, is written
+into the log, tagged `poi` and `certificates`, and a roaming network followed
+there says why in what went wrong last.
 
 A hub holding keys of the operator of a roaming network **signs a commit of
 it when told to**, whether it follows the roaming network or made it:

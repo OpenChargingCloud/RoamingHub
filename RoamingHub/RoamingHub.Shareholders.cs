@@ -330,7 +330,26 @@ namespace cloud.charging.open.RoamingHub
 
         private readonly Dictionary<(RoamingNetwork_Id RoamingNetworkId, String Holder), ShareholderChange>  shareholderChanges  = [];
 
-        private static readonly HttpClient  shareholderHTTP  = new () { Timeout = TimeSpan.FromSeconds(15) };
+        private HttpClient?  shareholderHTTPClient;
+
+        /// <summary>
+        /// The client asking other hubs of the holders of a roaming network and of what waits there: their certificates
+        /// judged for "poi" (<see cref="WhyPOIServerRefused"/>).
+        /// </summary>
+        private HttpClient shareholderHTTP
+
+            => LazyInitializer.EnsureInitialized(
+                   ref shareholderHTTPClient,
+                   () => new HttpClient(new HttpClientHandler {
+                                            ServerCertificateCustomValidationCallback = (request, certificate, chain, policyErrors) =>
+                                                WhyPOIServerRefused(request.RequestUri?.IdnHost ?? "",
+                                                                    certificate,
+                                                                    chain,
+                                                                    policyErrors) is null
+                                        }) {
+                             Timeout = TimeSpan.FromSeconds(15)
+                         }
+               );
 
         #endregion
 
@@ -2316,8 +2335,8 @@ namespace cloud.charging.open.RoamingHub
         /// <summary>
         /// The changes of the holders waiting at the hub that tells them at the given URL.
         /// </summary>
-        private static async Task<IReadOnlyList<ShareholderChange>> GetChangesAt(String             There,
-                                                                                 RoamingNetwork_Id  RoamingNetworkId)
+        private async Task<IReadOnlyList<ShareholderChange>> GetChangesAt(String             There,
+                                                                          RoamingNetwork_Id  RoamingNetworkId)
         {
 
             using var response = await shareholderHTTP.GetAsync(There);
@@ -2335,15 +2354,15 @@ namespace cloud.charging.open.RoamingHub
 
         }
 
-        private static async Task<ShareholderChange?> GetChange(FollowedRoamingNetwork  Network,
-                                                                String                  Holder)
+        private async Task<ShareholderChange?> GetChange(FollowedRoamingNetwork  Network,
+                                                         String                  Holder)
 
             => (await GetChanges(Network)).FirstOrDefault(change => change.Holder == Holder);
 
         /// <summary>
         /// The changes of the holders waiting where the given roaming network is followed.
         /// </summary>
-        private static async Task<IReadOnlyList<ShareholderChange>> GetChanges(FollowedRoamingNetwork Network)
+        private async Task<IReadOnlyList<ShareholderChange>> GetChanges(FollowedRoamingNetwork Network)
         {
 
             using var response = await shareholderHTTP.GetAsync(ShareholdersURL(Network));
@@ -2361,8 +2380,8 @@ namespace cloud.charging.open.RoamingHub
 
         }
 
-        private static async Task<RoamingNetworkChangeSet?> GetPendingChangeSet(FollowedRoamingNetwork  Network,
-                                                                                ChangeSet_Id            ChangeSetId)
+        private async Task<RoamingNetworkChangeSet?> GetPendingChangeSet(FollowedRoamingNetwork  Network,
+                                                                         ChangeSet_Id            ChangeSetId)
         {
 
             using var response = await shareholderHTTP.GetAsync($"{Network.URL.ToString().TrimEnd('/')}/history/changeSets/pending/{ChangeSetId}");
@@ -2400,7 +2419,7 @@ namespace cloud.charging.open.RoamingHub
 
         }
 
-        private static async Task<(Int32 Status, JObject? Answer)> Post(String URL, JObject Body)
+        private async Task<(Int32 Status, JObject? Answer)> Post(String URL, JObject Body)
         {
 
             using var response = await shareholderHTTP.PostAsync(URL, new StringContent(Body.ToString(), Encoding.UTF8, "application/json"));

@@ -1175,6 +1175,7 @@ namespace cloud.charging.open.RoamingHub
 
             var     trust      = Network.Trust;
             String? lastError  = null;
+            String? refused    = null;
 
             RoamingNetwork? Head()
                 => Network.History?.Head.RoamingNetwork;
@@ -1209,7 +1210,21 @@ namespace cloud.charging.open.RoamingHub
 
                                                   // Notices of what waits there, where several hold the keys of its
                                                   // operator: see RoamingHub.ShareholdersAdvance.cs.
-                                                  FurtherTopics              = [ POI_API.PendingChangeSetsTopic, ShareholderChangesTopic ]
+                                                  FurtherTopics              = [ POI_API.PendingChangeSetsTopic, ShareholderChangesTopic ],
+
+                                                  // The other hub judged by its certificate at every handshake, for
+                                                  // "poi", revocation asked (POI3-ISSUES.md S30).
+                                                  ConfigureWebSocket         = options => {
+
+                                                                                   Volatile.Write(ref refused, null);
+
+                                                                                   options.RemoteCertificateValidationCallback = (sender, certificate, chain, policyErrors) => {
+                                                                                       var why = WhyPOIServerRefused(WebSocketURL.IdnHost, certificate, chain, policyErrors);
+                                                                                       Volatile.Write(ref refused, why);
+                                                                                       return why is null;
+                                                                                   };
+
+                                                                               }
 
                                               });
 
@@ -1256,6 +1271,10 @@ namespace cloud.charging.open.RoamingHub
             };
 
             peer.OnError += (_, description, exception) => {
+
+                // A handshake refused here says why, rather than that it failed.
+                if (Volatile.Read(ref refused) is String why)
+                    description = $"{description} {why}";
 
                 // The copy of another holder: one way of several, said once.
                 if (Other)

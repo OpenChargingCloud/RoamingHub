@@ -164,14 +164,14 @@ namespace cloud.charging.open.RoamingHub.Tests
                 Assert.That(store["credentials"]!.Values<String>(),   Is.EqualTo(new[] { "tlsIdentity", "tlsServerIdentity" }));
                 Assert.That(store["recognised"]!.Values<String>(),    Is.EqualTo(new[] { "tlsServer" }),
                             "a server certificate is recognised, neither believed nor presented");
-                // The node's own, and the OCPI peers the hub calls (POI3-ISSUES.md S30).
-                Assert.That(store["usages"]!.Values<String>(),        Is.EqualTo(new[] { "dns", "nts", "ocpi" }), "what a page may offer");
+                // The node's own, and the OCPI peers and other hubs the hub calls (POI3-ISSUES.md S30).
+                Assert.That(store["usages"]!.Values<String>(),        Is.EqualTo(new[] { "dns", "nts", "ocpi", "poi" }), "what a page may offer");
                 Assert.That(store["chosen"],                          Is.Null, "a hub has no session to choose certificates for");
 
                 // What a certificate of each kind may be told it is for, as the
                 // store says it for this hub rather than as the kind says it.
-                Assert.That(store["kinds"]!["tlsRoot"]!["usages"]?.Values<String>(),         Is.EqualTo(new[] { "dns", "nts", "ocpi" }), "what a page may offer a root");
-                Assert.That(store["kinds"]!["tlsServer"]!["usages"]?.Values<String>(),       Is.EqualTo(new[] { "dns", "nts", "ocpi" }));
+                Assert.That(store["kinds"]!["tlsRoot"]!["usages"]?.Values<String>(),         Is.EqualTo(new[] { "dns", "nts", "ocpi", "poi" }), "what a page may offer a root");
+                Assert.That(store["kinds"]!["tlsServer"]!["usages"]?.Values<String>(),       Is.EqualTo(new[] { "dns", "nts", "ocpi", "poi" }));
                 // Every kind may be marked with a usage of one's own; what the
                 // hub itself offers is another matter.
                 Assert.That(store["kinds"]!["tlsIdentity"]!["hasUsages"]!.Value<Boolean>(),  Is.True);

@@ -345,8 +345,8 @@ namespace cloud.charging.open.RoamingHub
         /// <summary>
         /// The withdrawals the hub serving the given copy of a roaming network knows; none where it is no hub, or tells none.
         /// </summary>
-        private static async Task<IReadOnlyList<RoamingNetworkChangeSetWithdrawal>> GetWithdrawals(String             At,
-                                                                                                   RoamingNetwork_Id  RoamingNetworkId)
+        private async Task<IReadOnlyList<RoamingNetworkChangeSetWithdrawal>> GetWithdrawals(String             At,
+                                                                                            RoamingNetwork_Id  RoamingNetworkId)
         {
 
             var suffix = $"/{POIPathSegment}/RNs/{RoamingNetworkId}";

@@ -298,7 +298,7 @@ namespace cloud.charging.open.RoamingHub
                    CertificatesPath:   CertificatesPath,
                    CertificateKinds:   CertificateKinds,
                    CertificateListeners: [ WebSocketListener ],
-                   CertificateUsages:  [ OCPICertificateUsage ],
+                   CertificateUsages:  [ OCPICertificateUsage, POICertificateUsage ],
                    Log:                Log,
                    LogToConsole:       LogToConsole,
                    ConsoleLogLevel:    ConsoleLogLevel,
