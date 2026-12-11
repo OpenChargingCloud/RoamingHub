@@ -378,6 +378,40 @@ export interface CompactionWait {
     requiredWitnesses:  number;
     /** What it means, in one sentence. */
     text:               string;
+    /** The witnesses of the lists of curators approved for it, and whether each counts; added by loadCompaction. */
+    trustListWitnesses?: CompactionTrustListWitness[];
+}
+
+/** A witness approved of the trust list of a curator the configuration takes compaction witnesses from. */
+export interface CompactionTrustListWitness {
+    /** The witness, as the list and its signatures name it. */
+    id:             string;
+    /** Its organization, as the list says it. */
+    organization?:  string;
+    /** Whether it counts: counts, noList, listNotValid, notInTheList, warning, noCheckpointKeys. */
+    status:         string;
+    /** The roaming networks the list names it for. */
+    networks:       string[];
+    /** What it means, in one sentence. */
+    text:           string;
+    /** The curator of its list; added by loadCompaction. */
+    issuerId?:      string;
+}
+
+/** The trust list of a curator the configuration takes compaction witnesses from, as it stands. */
+export interface CompactionTrustList {
+    issuerId:      string;
+    sequence?:     number;
+    signedAt?:     string;
+    validUntil?:   string;
+    digest?:       string;
+    fetched?:      string;
+    fetchedFrom?:  string;
+    /** Why the last fetch came to nothing. */
+    error?:        string;
+    /** Why the list accepted last counts for nothing now. */
+    notValid?:     string;
+    witnesses:     CompactionTrustListWitness[];
 }
 
 export interface FollowedNetwork {
@@ -570,6 +604,10 @@ export const api = {
          * witnesses the configuration names, as the last compaction found it: one that waits for none is not named.
          */
         compaction: () => request<{ compaction: Record<string, CompactionWait> }>('GET', '/poi/compaction').then(answer => answer.compaction ?? {}),
+
+        /** The same, and the trust lists of curators the configuration takes compaction witnesses from. */
+        compactionStatus: () => request<{ compaction?: Record<string, CompactionWait>, trustLists?: CompactionTrustList[] }>('GET', '/poi/compaction').
+                                    then(answer => ({ compaction: answer.compaction ?? {}, trustLists: answer.trustLists ?? [] })),
 
         /** The roaming networks of other servers this hub follows. */
         followed: {

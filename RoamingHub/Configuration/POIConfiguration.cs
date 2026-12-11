@@ -76,6 +76,17 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// those it follows (SPECIFICATION.md of WWCP POI, section 10.6). More required than organizations named, a key that
     /// may not sign as a party, a key named twice, or a witness named of two organizations stops the start.
     /// </para>
+    /// <para>
+    /// Beside them, or instead of them, the witnesses may come from signed trust and witness discovery lists of curators
+    /// (SPECIFICATION.md of WWCP POI, section 13.4): "trustLists": [ { "curator": { ...its anchor... }, "approvedWitnesses":
+    /// [ "WITNESS-A" ], "allowWarnings": [ ] } ]. The hub fetches the list of each curator from the URLs of its anchor, at
+    /// the start and every hour, verifies it against the anchor and after the list it accepted before, and keeps the last
+    /// one it accepted beside the configuration file, "poiTrustLists.json". A witness of a list counts only where it is
+    /// approved here by its identification, for the roaming networks the list names it for, with the keys the list names,
+    /// and signatures made between its "notBefore" and "notAfter" only; a witness whose organization changed, or one whose
+    /// key another organization uses, counts only once its identification is named in "allowWarnings". See
+    /// RoamingHub.POITrustLists.cs.
+    /// </para>
     /// </remarks>
     /// <param name="RetainCommits">How many revisions behind the head the commits are kept in the store when compacting; 1000 by default.</param>
     /// <param name="CompactAfterLogEntries">After how many entries of its log a history compacts it; 100 000 by default.</param>
@@ -166,6 +177,21 @@ namespace cloud.charging.open.RoamingHub.Configuration
         /// The most witnesses it may name.
         /// </summary>
         public const Int32   MaxCompactionWitnesses = 100;
+
+        /// <summary>
+        /// The name of the field of the trust and witness discovery lists the witnesses may come from as well.
+        /// </summary>
+        public const String  TrustListsName        = "trustLists";
+
+        /// <summary>
+        /// The most curators whose lists it may name.
+        /// </summary>
+        public const Int32   MaxTrustLists         = 16;
+
+        /// <summary>
+        /// The most witnesses of one list it may approve.
+        /// </summary>
+        public const Int32   MaxApprovedWitnesses  = 256;
 
         private static readonly RoamingNetworkHistoryRetention  defaults  = new ();
 
@@ -487,11 +513,14 @@ namespace cloud.charging.open.RoamingHub.Configuration
                 return false;
             }
 
-            if (compactionJSON.Properties().FirstOrDefault(property => property.Name is not ("requiredWitnesses" or "witnesses")) is JProperty other)
+            if (compactionJSON.Properties().FirstOrDefault(property => property.Name is not ("requiredWitnesses" or "witnesses" or TrustListsName)) is JProperty other)
             {
-                Error = $"'{path}' says '{other.Name}', which is none of \"requiredWitnesses\" and \"witnesses\".";
+                Error = $"'{path}' says '{other.Name}', which is none of \"requiredWitnesses\", \"witnesses\" and \"{TrustListsName}\".";
                 return false;
             }
+
+            if (!TryParseTrustLists(compactionJSON, path, out var trustLists, out Error))
+                return false;
 
             if (!ConfigurationReader.TryReadUInt32(compactionJSON, "requiredWitnesses", path, 1, (UInt32) MaxCompactionWitnesses, out var requiredWitnesses, out Error))
                 return false;
@@ -502,14 +531,21 @@ namespace cloud.charging.open.RoamingHub.Configuration
                 return false;
             }
 
-            if (!compactionJSON.TryGetValue("witnesses", out var witnessesToken) ||
-                witnessesToken is not JArray witnessesJSON                        ||
-                witnessesJSON.Count == 0                                          ||
-                witnessesJSON.Any(entry => entry is not JObject))
+            // Where lists of curators name them, the witnesses here may be left out.
+            var witnessesToken = compactionJSON["witnesses"];
+
+            if (trustLists.Count > 0 && (witnessesToken is null || witnessesToken.Type == JTokenType.Null))
+                witnessesToken = new JArray();
+
+            else if (witnessesToken is not JArray named                      ||
+                     named.Count == 0                                        ||
+                     named.Any(entry => entry is not JObject))
             {
                 Error = $"'{path}.witnesses' must be a JSON array of the trusted witnesses, each with its key: [ {{ \"witness\": \"witness-a.example\", \"organization\": \"A\", \"key\": {{ ... }} }} ].";
                 return false;
             }
+
+            var witnessesJSON = (JArray) witnessesToken;
 
             if (witnessesJSON.Count > MaxCompactionWitnesses)
             {
@@ -577,15 +613,130 @@ namespace cloud.charging.open.RoamingHub.Configuration
 
             }
 
-            var compaction = new POICompaction(requiredWitnesses.Value, witnesses);
+            var compaction = new POICompaction(requiredWitnesses.Value, witnesses, trustLists);
 
-            if (requiredWitnesses.Value > compaction.Organizations)
+            // Each witness approved of a list may be an organization of its own: more cannot sign.
+            var atMost = compaction.Organizations + trustLists.Sum(trustList => trustList.ApprovedWitnesses.Count);
+
+            if (trustLists.Count > 0 && requiredWitnesses.Value > atMost)
+            {
+                Error = $"'{path}.requiredWitnesses' is {requiredWitnesses.Value}, but '{path}.witnesses' and '{path}.{TrustListsName}' name at most {atMost} organization{(atMost == 1 ? "" : "s")}, so no checkpoint could ever be signed by enough of them and no history would drop a commit.";
+                return false;
+            }
+
+            if (trustLists.Count == 0 && requiredWitnesses.Value > compaction.Organizations)
             {
                 Error = $"'{path}.requiredWitnesses' is {requiredWitnesses.Value}, but '{path}.witnesses' names {compaction.Organizations} organization{(compaction.Organizations == 1 ? "" : "s")}, so no checkpoint could ever be signed by enough of them and no history would drop a commit.";
                 return false;
             }
 
             Compaction = compaction;
+            return true;
+
+        }
+
+        #endregion
+
+        #region (private static) TryParseTrustLists(CompactionJSON, Path, out TrustLists, out Error)
+
+        /// <summary>
+        /// The trust and witness discovery lists of curators the witnesses may come from as well, [ { "curator": { ... },
+        /// "approvedWitnesses": [ ... ], "allowWarnings": [ ... ] } ], none where the field is left out, or the one sentence
+        /// that says what is wrong with them.
+        /// </summary>
+        private static Boolean TryParseTrustLists(JObject                                    CompactionJSON,
+                                                  String                                     Path,
+                                                  out IReadOnlyList<POICompactionTrustList>  TrustLists,
+                                                  [NotNullWhen(false)] out String?           Error)
+        {
+
+            TrustLists  = [];
+            Error       = null;
+
+            if (!CompactionJSON.TryGetValue(TrustListsName, out var token) || token.Type == JTokenType.Null)
+                return true;
+
+            var path = $"{Path}.{TrustListsName}";
+
+            if (token is not JArray listsJSON || listsJSON.Count == 0 || listsJSON.Any(entry => entry is not JObject))
+            {
+                Error = $"'{path}' must be a JSON array of the curators whose lists name witnesses, each with the witnesses approved of it: [ {{ \"curator\": {{ ... }}, \"approvedWitnesses\": [ \"WITNESS-A\" ] }} ].";
+                return false;
+            }
+
+            if (listsJSON.Count > MaxTrustLists)
+            {
+                Error = $"'{path}' may name at most {MaxTrustLists} curators.";
+                return false;
+            }
+
+            var trustLists  = new List<POICompactionTrustList>();
+            var number      = 0;
+
+            foreach (var entry in listsJSON.Cast<JObject>())
+            {
+
+                var entryPath = $"{path}[{number++}]";
+
+                if (entry.Properties().FirstOrDefault(property => property.Name is not ("curator" or "approvedWitnesses" or "allowWarnings")) is JProperty otherField)
+                {
+                    Error = $"'{entryPath}' says '{otherField.Name}', which is none of \"curator\", \"approvedWitnesses\" and \"allowWarnings\".";
+                    return false;
+                }
+
+                if (entry["curator"] is not JObject curatorJSON)
+                {
+                    Error = $"'{entryPath}.curator' is missing or no JSON object: the anchor of the curator, as WWCP POI writes it.";
+                    return false;
+                }
+
+                if (!TrustListCuratorAnchor.TryParse(curatorJSON, out var curator, out var curatorError))
+                {
+                    Error = $"'{entryPath}.curator' is no anchor of a curator: {curatorError}";
+                    return false;
+                }
+
+                if (curator.URLs.IsDefaultOrEmpty)
+                {
+                    Error = $"'{entryPath}.curator' names no \"urls\", where the list of '{curator.IssuerId}' would be fetched.";
+                    return false;
+                }
+
+                if (trustLists.Any(known => known.Curator.IssuerId == curator.IssuerId))
+                {
+                    Error = $"'{path}' names the curator '{curator.IssuerId}' twice.";
+                    return false;
+                }
+
+                if (!ConfigurationReader.TryReadStrings(entry, "approvedWitnesses", entryPath, MaxApprovedWitnesses, 512, out var approved, out Error) ||
+                    !ConfigurationReader.TryReadStrings(entry, "allowWarnings",     entryPath, MaxApprovedWitnesses, 512, out var allowed,  out Error))
+                {
+                    return false;
+                }
+
+                if (approved is null || approved.Count == 0)
+                {
+                    Error = $"'{entryPath}.approvedWitnesses' is missing: the witnesses of the list of '{curator.IssuerId}' that count, by their identification; a list counts for nothing not approved by name.";
+                    return false;
+                }
+
+                if (approved.GroupBy(id => id, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1) is IGrouping<String, String> twice)
+                {
+                    Error = $"'{entryPath}.approvedWitnesses' names '{twice.Key}' twice.";
+                    return false;
+                }
+
+                if ((allowed ?? []).FirstOrDefault(id => !approved.Contains(id, StringComparer.Ordinal)) is String notApproved)
+                {
+                    Error = $"'{entryPath}.allowWarnings' names '{notApproved}', which '{entryPath}.approvedWitnesses' does not.";
+                    return false;
+                }
+
+                trustLists.Add(new POICompactionTrustList(curator, approved, [ .. (allowed ?? []).Distinct(StringComparer.Ordinal) ]));
+
+            }
+
+            TrustLists = trustLists;
             return true;
 
         }
@@ -789,7 +940,10 @@ namespace cloud.charging.open.RoamingHub.Configuration
                         ? ", following " + String.Join(", ", EffectiveFollow.Select(follow => $"'{follow.TrustAnchor.Id}'{(follow.Hold ? " to hold the keys of its operator as well" : "")}{(follow.SignCommits switch { POISignCommits.None => ", signing none of its commits by itself", POISignCommits.All => ", signing all of its commits", _ => "" })}"))
                         : "") +
                    (Compaction is not null
-                        ? $", compacted only to checkpoints signed by {Compaction.RequiredWitnesses} of the {Compaction.Organizations} witness organization{(Compaction.Organizations == 1 ? "" : "s")} named"
+                        ? $", compacted only to checkpoints signed by {Compaction.RequiredWitnesses} of the {Compaction.Organizations} witness organization{(Compaction.Organizations == 1 ? "" : "s")} named" +
+                          (Compaction.EffectiveTrustLists.Count > 0
+                               ? $" and the witnesses approved of the lists of {String.Join(", ", Compaction.EffectiveTrustLists.Select(trustList => $"'{trustList.Curator.IssuerId}'"))}"
+                               : "")
                         : "");
 
         }
@@ -805,9 +959,17 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// </summary>
     /// <param name="RequiredWitnesses">How many trusted witness organizations must have signed a checkpoint a history compacts to.</param>
     /// <param name="Witnesses">The witnesses trusted, each with its key and organization.</param>
-    public sealed record POICompaction(UInt32                               RequiredWitnesses,
-                                       IReadOnlyList<POICompactionWitness>  Witnesses)
+    /// <param name="TrustLists">The lists of curators the witnesses may come from as well; none by default.</param>
+    public sealed record POICompaction(UInt32                                 RequiredWitnesses,
+                                       IReadOnlyList<POICompactionWitness>    Witnesses,
+                                       IReadOnlyList<POICompactionTrustList>? TrustLists   = null)
     {
+
+        /// <summary>
+        /// The lists of curators the witnesses may come from as well: none, where it says nothing.
+        /// </summary>
+        public IReadOnlyList<POICompactionTrustList> EffectiveTrustLists
+            => TrustLists ?? [];
 
         /// <summary>
         /// How many organizations the witnesses are of: a witness naming none is one of its own.
@@ -833,9 +995,50 @@ namespace cloud.charging.open.RoamingHub.Configuration
         /// The entry as it is written to the file.
         /// </summary>
         public JObject ToJSON()
+        {
 
-            => new (new JProperty("requiredWitnesses", RequiredWitnesses),
-                    new JProperty("witnesses",         new JArray(Witnesses.Select(witness => witness.ToJSON()))));
+            var json = new JObject(new JProperty("requiredWitnesses", RequiredWitnesses));
+
+            if (Witnesses.Count > 0 || EffectiveTrustLists.Count == 0)
+                json.Add("witnesses", new JArray(Witnesses.Select(witness => witness.ToJSON())));
+
+            if (EffectiveTrustLists.Count > 0)
+                json.Add(POIConfiguration.TrustListsName, new JArray(EffectiveTrustLists.Select(trustList => trustList.ToJSON())));
+
+            return json;
+
+        }
+
+    }
+
+
+    /// <summary>
+    /// The trust and witness discovery list of a curator the "poi" section takes compaction witnesses from (SPECIFICATION.md
+    /// of WWCP POI, section 13.4): the witnesses of it count only where they are approved here by their identification.
+    /// </summary>
+    /// <param name="Curator">The anchor of the curator, pinned here: its list is verified against it.</param>
+    /// <param name="ApprovedWitnesses">The witnesses of the list that count, by their identification.</param>
+    /// <param name="AllowWarnings">The witnesses approved that count even with a warning, by their identification.</param>
+    public sealed record POICompactionTrustList(TrustListCuratorAnchor  Curator,
+                                                IReadOnlyList<String>   ApprovedWitnesses,
+                                                IReadOnlyList<String>   AllowWarnings)
+    {
+
+        /// <summary>
+        /// The entry as it is written to the file.
+        /// </summary>
+        public JObject ToJSON()
+        {
+
+            var json = new JObject(new JProperty("curator",           Curator.ToJSON()),
+                                   new JProperty("approvedWitnesses", new JArray(ApprovedWitnesses)));
+
+            if (AllowWarnings.Count > 0)
+                json.Add("allowWarnings", new JArray(AllowWarnings));
+
+            return json;
+
+        }
 
     }
 

@@ -950,7 +950,7 @@ namespace cloud.charging.open.RoamingHub
                     network.AlsoAt.Add(also.TrimEnd('/'));
 
                 // The copy it holds, if it got one: the peer goes on from there.
-                if (!RoamingNetworkHistory.TryLoad(network.Store, out var history, out var loadError, poiConfiguration.EffectiveRetention, Archive: network.Archive))
+                if (!RoamingNetworkHistory.TryLoad(network.Store, out var history, out var loadError, RetentionOf(trustAnchor.Id), Archive: network.Archive))
                     history = null;
 
                 if (history is not null && history.RoamingNetworkId != trustAnchor.Id)
@@ -1193,7 +1193,7 @@ namespace cloud.charging.open.RoamingHub
                                                                                    return trust.TrustAnchor;
                                                                                },
                                                   Store                      = Network.Store,
-                                                  Retention                  = poiConfiguration.EffectiveRetention,
+                                                  Retention                  = RetentionOf(Network.Id),
                                                   Archive                    = Network.Archive,
 
                                                   VerifyCommitSignature      = trust.VerifyCommitSignature,

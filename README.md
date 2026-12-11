@@ -1052,6 +1052,30 @@ by every compaction after.
 More required than organizations named, a key that may not sign as a party, a
 key named twice or a witness named of two organizations stops the start.
 
+The witnesses may also come from the trust lists of curators
+(SPECIFICATION.md of WWCP POI, section 13.4), besides those named in
+`witnesses` or instead of them: `trustLists` names each `curator` by its anchor,
+with the `urls` its list is fetched from, and the `approvedWitnesses` of its
+list that may count. A witness of the list counts only where it is approved,
+for the roaming networks the list names it for, under its checkpoint keys and
+only between its `notBefore` and `notAfter`. A witness whose organization
+differs from the one it was counted of before, from another list or from
+`witnesses` counts for nothing, unless it is named in `allowWarnings` as well.
+The hub fetches the lists at the start and every hour, and takes one only when
+its curator signed it and it follows the list accepted before: a new key of a
+witness counts from the list that names it. An older list, one that skips a
+sequence or forks is refused and the one before kept; on any doubt the hub
+counts no witness more than before, it waits. A list no longer valid counts
+for nothing until a newer one comes. The list accepted last and the
+organizations counted are kept in `poiTrustLists.json` beside the configuration
+file; to take a list the hub refused nonetheless, remove the entry of its
+curator there. `GET /api/v1/poi/compaction` says, for every list, its sequence,
+when it was fetched and from where, why one was refused, and whether each
+approved witness counts; the page of a roaming network that waits shows the
+witnesses of the lists for it. A curator without `urls`, one named twice, an
+approved witness named twice or one in `allowWarnings` that is not approved
+stops the start.
+
 ```json
 "poi": {
   "retainCommits":              1000,
@@ -1064,7 +1088,9 @@ key named twice or a witness named of two organizations stops the start.
   "url":                        "https://hub-b.example/poi",
   "follow":                     [ { "trustAnchor": "https://hub-a.example/poi/RNs/QA/trustAnchor/…", "hold": true, "signCommits": "approved", "alsoAt": [ "https://hub-c.example/poi/RNs/QA" ] } ],
   "compaction":                 { "requiredWitnesses": 2, "witnesses": [ { "witness": "witness-a.example", "organization": "A", "key": { "@id": "…", "key": "…" } },
-                                                                         { "witness": "witness-b.example", "organization": "B", "key": { "@id": "…", "key": "…" } } ] }
+                                                                         { "witness": "witness-b.example", "organization": "B", "key": { "@id": "…", "key": "…" } } ],
+                                  "trustLists": [ { "curator": { "issuerId": "DE-TL", "urls": [ "https://curator.example.org/poi/trustLists/DE-TL" ], "holders": [ [ "…" ] ] },
+                                                    "approvedWitnesses": [ "witness-c.example" ], "allowWarnings": [] } ] }
 }
 ```
 

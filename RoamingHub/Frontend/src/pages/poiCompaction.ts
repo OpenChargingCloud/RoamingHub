@@ -5,8 +5,8 @@
  * the hub, /api/v1/poi/compaction; a roaming network that waits for none shows no card.
  */
 
-import { api, type CompactionWait } from '../api/client';
-import { html, type TemplateResult } from '@node/view';
+import { api, type CompactionWait, type CompactionTrustList, type CompactionTrustListWitness } from '../api/client';
+import { html, nothing, type TemplateResult } from '@node/view';
 
 
 /** Whether the store of the given roaming network keeps growing for want of witnesses; null where not, or not told. */
@@ -14,12 +14,32 @@ export async function loadCompaction(RoamingNetworkId: string): Promise<Compacti
 
     try
     {
-        return (await api.poi.compaction())[RoamingNetworkId] ?? null;
+        const status  = await api.poi.compactionStatus();
+        const wait    = status.compaction[RoamingNetworkId];
+
+        return wait
+                   ? { ...wait, trustListWitnesses: trustListWitnessesOf(status.trustLists, RoamingNetworkId) }
+                   : null;
     }
     catch
     {
         return null;
     }
+
+}
+
+
+/**
+ * The witnesses of the trust lists approved for the given roaming network - those the lists name for it, and those
+ * that count for nothing and so for no roaming network known - each with the curator of its list.
+ */
+export function trustListWitnessesOf(TrustLists: CompactionTrustList[], RoamingNetworkId: string): CompactionTrustListWitness[] {
+
+    const id = RoamingNetworkId.toLowerCase();
+
+    return TrustLists.flatMap(trustList => trustList.witnesses.
+                                               filter(witness => witness.networks.length === 0 || witness.networks.some(network => network.toLowerCase() === id)).
+                                               map   (witness => ({ ...witness, issuerId: trustList.issuerId })));
 
 }
 
@@ -39,6 +59,17 @@ export function compactionCard(Wait: CompactionWait): TemplateResult {
                 <div class="kv"><span class="k">Witness organizations required</span><span class="poi-value poi-number">${Wait.requiredWitnesses}</span></div>
                 <div class="kv"><span class="k">Signed the latest checkpoint</span><span class="poi-value poi-number">${Wait.witnessed}</span></div>
             </div>
+            ${Wait.trustListWitnesses && Wait.trustListWitnesses.length > 0
+                  ? html`
+                      <h3>Witnesses of trust lists</h3>
+                      <div class="kv-list poi-trust-list-witnesses">
+                          ${Wait.trustListWitnesses.map(witness => html`
+                              <div class="kv">
+                                  <span class="k">${witness.id}${witness.issuerId ? html` <span class="muted">(${witness.issuerId})</span>` : nothing}</span>
+                                  <span class="poi-value poi-trust-list-witness ${witness.status === 'counts' ? 'ok' : 'warn'}">${witness.text}</span>
+                              </div>`)}
+                      </div>`
+                  : nothing}
         </section>`;
 
 }

@@ -257,17 +257,25 @@ namespace cloud.charging.open.RoamingHub
         /// GET /api/v1/poi/compaction: the roaming networks, made here or followed, whose stores keep growing as their
         /// compaction waits for the witnesses the "poi" section names, {"compaction": {"{roamingNetworkId}": {"witnessed",
         /// "requiredWitnesses", "text"}}} - as the last compaction found it; a roaming network that waits for none is not
-        /// named. Public, as the commits kept are served by the POI API anyway.
+        /// named. Public, as the commits kept are served by the POI API anyway. Where the section takes witnesses from the
+        /// lists of curators as well, "trustLists": [ {"issuerId", "sequence", ..., "witnesses": [ {"id", "status", ...} ]} ]
+        /// says how each stands - public too, as the lists are.
         /// </summary>
         private Task<HTTPResponse> GetCompaction(HTTPRequest Request)
+        {
 
-            => Task.FromResult(
-                   JSONResponse(Request,
-                                HTTPStatusCode.OK,
-                                new JObject(new JProperty("compaction", new JObject(RoamingHub.WaitingForWitnesses.
-                                                                                        OrderBy(network => network.Key.ToString(), StringComparer.OrdinalIgnoreCase).
-                                                                                        Select (network => new JProperty(network.Key.ToString(), network.Value.ToJSON()))))))
-               );
+            var json = new JObject(new JProperty("compaction", new JObject(RoamingHub.WaitingForWitnesses.
+                                                                               OrderBy(network => network.Key.ToString(), StringComparer.OrdinalIgnoreCase).
+                                                                               Select (network => new JProperty(network.Key.ToString(), network.Value.ToJSON())))));
+
+            var trustLists = RoamingHub.CompactionTrustLists;
+
+            if (trustLists.Count > 0)
+                json.Add("trustLists", new JArray(trustLists.Select(trustList => trustList.ToJSON())));
+
+            return Task.FromResult(JSONResponse(Request, HTTPStatusCode.OK, json));
+
+        }
 
         #endregion
 

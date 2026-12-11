@@ -469,6 +469,10 @@ namespace cloud.charging.open.RoamingHub
             NameWhereReachedAsConfigured();
             _ = FollowAsConfigured();
 
+            // Fetch the trust lists of the curators the "poi" section takes compaction witnesses from, now and every
+            // hour: see RoamingHub.POITrustLists.cs.
+            StartRefreshingTrustLists();
+
             Log.Info   ($"The JSON API is at {APIURL}v1/status", "web", "http");
             Log.Notice ($"Peers find this hub at {OCPIVersionsURL} " +
                         $"(OCPI {String.Join(", ", OCPIVersions.Select(version => version.Label))}, " +
@@ -503,6 +507,8 @@ namespace cloud.charging.open.RoamingHub
 
             presenceTimer?.Dispose();
             presenceTimer = null;
+
+            StopRefreshingTrustLists();
 
             StopAttesting();
 

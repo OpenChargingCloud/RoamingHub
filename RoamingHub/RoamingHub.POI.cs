@@ -210,6 +210,10 @@ namespace cloud.charging.open.RoamingHub
 
             POIDirectory  = Path.Combine(Path.GetDirectoryName(ConfigFile.Path) ?? ".", POIDirectoryName);
 
+            // The witnesses of the lists of curators the "poi" section names, as accepted before, before any history is
+            // loaded with them: see RoamingHub.POITrustLists.cs.
+            BuildPOITrustLists();
+
             // The log files of its HTTP API where the node keeps those of its
             // own: not below the program, which under systemd is read-only.
             POI           = new POI_API(HTTPServer,
@@ -311,6 +315,10 @@ namespace cloud.charging.open.RoamingHub
                         unreadPOIStores++;
                         continue;
                     }
+
+                    // Loaded with the witnesses of the "poi" section alone, which drops no more than with those of the
+                    // lists as well: these are the network's own.
+                    history.Retention = RetentionOf(history.RoamingNetworkId);
 
                     lock (poiLock)
                     {
@@ -619,7 +627,7 @@ namespace cloud.charging.open.RoamingHub
                     var history  = RoamingNetworkHistory.Start(network,
                                                                Signers:    [ NetworkOperator.CommitSigner(network)! ],
                                                                Store:      store,
-                                                               Retention:  poiConfiguration.EffectiveRetention,
+                                                               Retention:  RetentionOf(Id),
                                                                Archive:    archive);
 
                     AsOneOfSeveral(history);
