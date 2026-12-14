@@ -113,7 +113,16 @@ namespace cloud.charging.open.RoamingHub
         private sealed record POIClient(String                                    Login,
                                         String                                    Name,
                                         IReadOnlySet<ChargingStationOperator_Id>  Operators,
-                                        String?                                   WhyNone   = null);
+                                        String?                                   WhyNone   = null)
+        {
+
+            /// <summary>
+            /// The identification of the peer, where it is one: "DE-GEF_CPO". Whose pushed commits a roaming network
+            /// takes is said by it - see RoamingHub.POIPushes.cs.
+            /// </summary>
+            public String? PeerId { get; init; }
+
+        }
 
         #endregion
 
@@ -322,7 +331,9 @@ namespace cloud.charging.open.RoamingHub
             Client   = new POIClient($"peer:{peer.Id}",
                                      $"The peer '{peer.Id}'",
                                      operators,
-                                     operators.Count == 0 ? "it is no charging station operator, as its role is not CPO" : null);
+                                     operators.Count == 0 ? "it is no charging station operator, as its role is not CPO" : null) {
+                           PeerId = peer.Id.ToString()
+                       };
             Refusal  = null;
             return true;
 

@@ -382,6 +382,20 @@ export interface CompactionWait {
     trustListWitnesses?: CompactionTrustListWitness[];
 }
 
+/** Whose pushed commits a roaming network several make, this hub among them, takes. */
+export interface CommitPushes {
+    /** Whether it takes pushed commits at all: where several make it, this hub among them. */
+    takes:     boolean;
+    /** The peers whose pushed commits it takes, as the configuration names them. */
+    from?:     string[];
+    /** Whether it takes those of anybody, as the configuration names no peers for it. */
+    anybody:   boolean;
+    /** The peers named that this hub does not have. */
+    unknown?:  string[];
+    /** What it takes, in one sentence. */
+    text:      string;
+}
+
 /** A witness approved of the trust list of a curator the configuration takes compaction witnesses from. */
 export interface CompactionTrustListWitness {
     /** The witness, as the list and its signatures name it. */
@@ -604,6 +618,12 @@ export const api = {
          * witnesses the configuration names, as the last compaction found it: one that waits for none is not named.
          */
         compaction: () => request<{ compaction: Record<string, CompactionWait> }>('GET', '/poi/compaction').then(answer => answer.compaction ?? {}),
+
+        /**
+         * Whose pushed commits the roaming networks take, every one several make, this hub among them, and every one the
+         * configuration names peers for; for whoever may read the peers.
+         */
+        pushes: () => request<{ pushes?: Record<string, CommitPushes>, tokens?: string[] }>('GET', '/poi/pushes').then(answer => answer.pushes ?? {}),
 
         /** The same, and the trust lists of curators the configuration takes compaction witnesses from. */
         compactionStatus: () => request<{ compaction?: Record<string, CompactionWait>, trustLists?: CompactionTrustList[] }>('GET', '/poi/compaction').

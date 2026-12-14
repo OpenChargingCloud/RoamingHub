@@ -171,6 +171,29 @@ describe('the points of interest', () => {
 
     });
 
+    it('say in the list of the roaming networks whose pushed commits each takes, and which takes those of anybody', async () => {
+
+        const root = await open(poiNetworksPage, '/poi/RNs', null,
+                                one => one.path === '/poi/pushes'
+                                           ? { pushes: { rn1: { takes: true,  anybody: true,  text: "takes the commits pushed by anybody: 'poi.pushesFrom' names no peers for it" },
+                                                         rn2: { takes: true,  anybody: false, from: [ 'DE-HBB_OTHER' ], text: 'takes pushed commits from DE-HBB_OTHER only' },
+                                                         rn3: { takes: false, anybody: false, from: [ 'DE-HBC_OTHER' ], text: 'takes no pushed commits' } },
+                                               tokens: [ 'https://hub-a.example/poi' ] }
+                                           : one.path === '/poi/RNs'
+                                                 ? listOf([ { '@id': 'rn1' }, { '@id': 'rn2' }, { '@id': 'rn3' } ], 3)
+                                                 : poiAPI(one),
+                                root => root.querySelector('tbody') !== null);
+
+        const [ first, second, third ] = [ ...root.querySelectorAll('tbody tr') ];
+
+        assert.equal(first!.querySelector('.poi-pushes-anybody')!.textContent!.trim(), 'takes pushes from anybody');
+        assert.match(first!.querySelector('.poi-pushes')!.textContent!, /^Pushed commits: it takes the commits pushed by anybody/);
+        assert.equal(second!.querySelector('.poi-pushes-anybody'), null);
+        assert.equal(second!.querySelector('.poi-pushes')!.textContent, 'Pushed commits: it takes pushed commits from DE-HBB_OTHER only.');
+        assert.equal(third!.querySelector('.poi-pushes'), null, 'one taking none is not noted');
+
+    });
+
     it('list the charging pools of every operator, with their operators, addresses and EVSEs', async () => {
 
         const root = await open(poiChargingPoolsPage, '/poi/RNs/rn1/CPs', null, poiAPI, root => root.querySelector('tbody') !== null);

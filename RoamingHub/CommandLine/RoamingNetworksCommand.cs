@@ -104,6 +104,15 @@ namespace cloud.charging.open.RoamingHub.CommandLine
             if (rest[0].Equals("unfollow", StringComparison.OrdinalIgnoreCase) && rest.Length == 2)
                 return Unfollow(rest[1]);
 
+            if (rest[0].Equals("pushes", StringComparison.OrdinalIgnoreCase) && rest.Length == 1)
+                return Task.FromResult(Pushes());
+
+            if (rest[0].Equals("token", StringComparison.OrdinalIgnoreCase) && rest.Length == 3)
+                return SetToken(rest[1], rest[2]);
+
+            if (rest[0].Equals("untoken", StringComparison.OrdinalIgnoreCase) && rest.Length == 2)
+                return SetToken(rest[1], null);
+
             if (!RoamingNetwork_Id.TryParse(rest[0], out var roamingNetworkId))
                 return Task.FromResult<String[]>([ $"Usage: {Help()}" ]);
 
@@ -149,14 +158,27 @@ namespace cloud.charging.open.RoamingHub.CommandLine
 
         #endregion
 
+        #region MayBeKept(Arguments)
+
+        /// <summary>
+        /// Not where the line sets a token: a history file is read by whoever reads the accounts' directory, and a token in
+        /// it would be one more place it is kept in.
+        /// </summary>
+        public override Boolean MayBeKept(String[] Arguments)
+
+            => !(Arguments.Length > 1 && Arguments[1].Equals("token", StringComparison.OrdinalIgnoreCase));
+
+        #endregion
+
         #region Help()
 
         public override String Help()
 
-            => $"{CommandName} [add <id> [<name>] | follow <trust anchor> [at <url>] | unfollow <id> | <id> [sign [<commit>] | shareholders | join [at <url>] | admit <holder> | dismiss <holder> | resign | rekey <holder> | restate | pending | approve <change set> | refuse <change set> | add chargingStationOperator|eMobilityProvider|gridOperator|parkingOperator|" +
+            => $"{CommandName} [add <id> [<name>] | follow <trust anchor> [at <url>] | unfollow <id> | pushes | token <url> <token> | untoken <url> | <id> [sign [<commit>] | shareholders | join [at <url>] | admit <holder> | dismiss <holder> | resign | rekey <holder> | restate | pending | approve <change set> | refuse <change set> | add chargingStationOperator|eMobilityProvider|gridOperator|parkingOperator|" +
                 "chargingStationManufacturer|energyMeterManufacturer|transparencySoftwareManufacturer|conformityAssessmentBody <id> " +
                 "signingKey <key> identityKey <key> [signingKey <key> | identityKey <key> ...] [homepage <url>] [<name>]]] - the roaming networks of the points of interest, " +
-                "a new one operated by this hub, one of another server followed by its trust anchor or followed no longer, one of them, a commit of one followed signed as a holder of the keys of its operator, who holds those keys, asking to hold them as well, admitting who asked, dismissing a holder or resigning, agreeing to a holder replacing its identity key, stating its keys anew together, the change sets waiting for signatures and one of them approved or refused, and a new party of one";
+                "a new one operated by this hub, one of another server followed by its trust anchor or followed no longer, whose pushed commits they take and " +
+                "the servers this hub shows a token at, the token of its peer at another hub shown there from now on or no longer, one of them, a commit of one followed signed as a holder of the keys of its operator, who holds those keys, asking to hold them as well, admitting who asked, dismissing a holder or resigning, agreeing to a holder replacing its identity key, stating its keys anew together, the change sets waiting for signatures and one of them approved or refused, and a new party of one";
 
         #endregion
 
@@ -188,6 +210,10 @@ namespace cloud.charging.open.RoamingHub.CommandLine
                 // Whether its store keeps growing, as its compaction waits for witnesses; a copy of one followed as well.
                 if (cli.Hub.WaitingForWitnessesOf(network.Id) is CompactionWitnessWait wait)
                     lines.Add($"  waits for witnesses: {wait.Text}");
+
+                // Whose pushed commits it takes, where several make it; naming peers, for those who may read them.
+                if (cli.Hub.CommitPushesOf(network.Id) is { } pushes && (pushes.Takes || pushes.From.Count > 0) && MayReadPeers())
+                    lines.Add($"  pushed commits: it {pushes.Text}");
 
             }
 
@@ -441,6 +467,55 @@ namespace cloud.charging.open.RoamingHub.CommandLine
             return [ result.Message ];
 
         }
+
+        #endregion
+
+        #region (private) Pushes() / SetToken(URL, Token) / MayReadPeers()
+
+        private String[] Pushes()
+        {
+
+            if (!cli.MayDo(Permission.Read(HubAccess.Peers), $"{CommandName} pushes", out var refused))
+                return [ refused ];
+
+            var lines = cli.Hub.CommitPushes.
+                            OrderBy(network => network.Key.ToString(), StringComparer.OrdinalIgnoreCase).
+                            Select (network => $"{network.Key}  {network.Value.Text}").
+                            ToList();
+
+            if (lines.Count == 0)
+                lines.Add("No roaming network here takes pushed commits: none is made by several, this hub among them, and the configuration names no peers for one.");
+
+            var servers = cli.Hub.PushTokenServers;
+
+            lines.Add(servers.Count > 0
+                          ? $"This hub shows a token at {String.Join(", ", servers)}."
+                          : $"This hub shows a token at no other hub: '{CommandName} token <url> <token>' sets the one of its peer there.");
+
+            return [ .. lines ];
+
+        }
+
+        private async Task<String[]> SetToken(String   URL,
+                                              String?  Token)
+        {
+
+            if (!cli.MayDo(Permission.Edit(HubAccess.POI), $"{CommandName} {(Token is null ? "untoken" : "token")}", out var refused))
+                return [ refused ];
+
+            var result = await cli.Hub.SetPushToken(URL, Token);
+
+            if (result.Success)
+                cli.Hub.Log.Notice($"{cli.Caller.Asker}: {result.Message}", cli.Caller.Tags("poi", "push", "security"));
+
+            return [ result.Message ];
+
+        }
+
+        private Boolean MayReadPeers()
+
+            => cli.Caller.Account is not { } account ||
+               cli.Hub.IsAllowed(account, [ Permission.Read(HubAccess.Peers) ]);
 
         #endregion
 

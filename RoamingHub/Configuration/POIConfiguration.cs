@@ -87,6 +87,14 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// key another organization uses, counts only once its identification is named in "allowWarnings". See
     /// RoamingHub.POITrustLists.cs.
     /// </para>
+    /// <para>
+    /// PushesFrom names, per roaming network several make, this hub among them, the peers of this hub whose commits it
+    /// takes when they push them - the hubs of the other holders of the keys of its operator, each showing the token of
+    /// its peer here: "pushesFrom": { "QA": [ "DE-HBB_OTHER" ] }. A roaming network it names no peers for takes the
+    /// commits pushed by anybody, which the log says, as before (POI3-ISSUES.md, task "commit pushes between hubs"). The
+    /// token this hub shows at another hub is no part of the file, as nothing in it is secret: it is set with
+    /// roamingNetworks token, and kept beside the copies - see RoamingHub.POIPushes.cs.
+    /// </para>
     /// </remarks>
     /// <param name="RetainCommits">How many revisions behind the head the commits are kept in the store when compacting; 1000 by default.</param>
     /// <param name="CompactAfterLogEntries">After how many entries of its log a history compacts it; 100 000 by default.</param>
@@ -98,6 +106,7 @@ namespace cloud.charging.open.RoamingHub.Configuration
     /// <param name="URL">Where the POI API of this hub is reached, "https://hub-b.example/poi"; not said by default.</param>
     /// <param name="Follow">The roaming networks of other servers this hub follows; none by default.</param>
     /// <param name="Compaction">The witnesses a history waits for before it drops commits; none by default.</param>
+    /// <param name="PushesFrom">Per roaming network, the peers whose pushed commits this hub takes; anybody's where it names none.</param>
     public sealed record POIConfiguration(UInt32?                                                                   RetainCommits               = null,
                                           UInt32?                                                                   CompactAfterLogEntries      = null,
                                           UInt32?                                                                   VersionCheckpointInterval   = null,
@@ -107,7 +116,8 @@ namespace cloud.charging.open.RoamingHub.Configuration
                                           IReadOnlyList<String>?                                                    AllowedOrigins              = null,
                                           org.GraphDefined.Vanaheimr.Hermod.HTTP.URL?                               URL                         = null,
                                           IReadOnlyList<POIFollow>?                                                 Follow                      = null,
-                                          POICompaction?                                                            Compaction                  = null)
+                                          POICompaction?                                                            Compaction                  = null,
+                                          IReadOnlyDictionary<RoamingNetwork_Id, IReadOnlyList<String>>?            PushesFrom                  = null)
     {
 
         #region Data
@@ -193,6 +203,16 @@ namespace cloud.charging.open.RoamingHub.Configuration
         /// </summary>
         public const Int32   MaxApprovedWitnesses  = 256;
 
+        /// <summary>
+        /// The name of the field of the peers whose pushed commits this hub takes, per roaming network.
+        /// </summary>
+        public const String  PushesFromName        = "pushesFrom";
+
+        /// <summary>
+        /// The most roaming networks, and the most peers of one, it may name.
+        /// </summary>
+        public const Int32   MaxPushers            = 100;
+
         private static readonly RoamingNetworkHistoryRetention  defaults  = new ();
 
         #endregion
@@ -255,6 +275,22 @@ namespace cloud.charging.open.RoamingHub.Configuration
             => EffectiveFollow.FirstOrDefault(follow => follow.TrustAnchor.Id == RoamingNetworkId)?.SignCommits
                    ?? POISignCommits.Approved;
 
+        /// <summary>
+        /// The peers whose pushed commits this hub takes for the given roaming network: none, where the section names
+        /// none for it, and then anybody's are taken.
+        /// </summary>
+        public IReadOnlyList<String> PushesFromOf(RoamingNetwork_Id RoamingNetworkId)
+
+            => PushesFrom is not null && PushesFrom.TryGetValue(RoamingNetworkId, out var peers)
+                   ? peers
+                   : [];
+
+        /// <summary>
+        /// The peers whose pushed commits this hub takes, per roaming network: none, where the section says nothing.
+        /// </summary>
+        public IReadOnlyDictionary<RoamingNetwork_Id, IReadOnlyList<String>>  EffectivePushesFrom
+            => PushesFrom ?? new Dictionary<RoamingNetwork_Id, IReadOnlyList<String>>();
+
         #endregion
 
 
@@ -294,6 +330,9 @@ namespace cloud.charging.open.RoamingHub.Configuration
             if (!TryParseCompaction(JSON, out var compaction, out Error))
                 return false;
 
+            if (!TryParsePushesFrom(JSON, out var pushesFrom, out Error))
+                return false;
+
             Configuration = new POIConfiguration(retainCommits,
                                                  compactAfterLogEntries,
                                                  versionCheckpointInterval,
@@ -303,7 +342,8 @@ namespace cloud.charging.open.RoamingHub.Configuration
                                                  allowedOrigins,
                                                  url,
                                                  follow,
-                                                 compaction);
+                                                 compaction,
+                                                 pushesFrom);
             return true;
 
         }
@@ -794,6 +834,105 @@ namespace cloud.charging.open.RoamingHub.Configuration
 
         #endregion
 
+        #region (private static) TryParsePushesFrom(JSON, out PushesFrom, out Error)
+
+        /// <summary>
+        /// The peers whose pushed commits this hub takes, { roamingNetworkId: [ peer, ... ] }, or the one sentence that
+        /// says what is wrong with them. Whether this hub has those peers is said when a push comes, and where the
+        /// pushes are shown, as peers come and go while it runs.
+        /// </summary>
+        private static Boolean TryParsePushesFrom(JObject                                                          JSON,
+                                                  out IReadOnlyDictionary<RoamingNetwork_Id, IReadOnlyList<String>>? PushesFrom,
+                                                  [NotNullWhen(false)] out String?                                 Error)
+        {
+
+            PushesFrom  = null;
+            Error       = null;
+
+            if (!JSON.TryGetValue(PushesFromName, out var token) || token.Type == JTokenType.Null)
+                return true;
+
+            var path = $"{SectionName}.{PushesFromName}";
+
+            if (token is not JObject pushesFromJSON)
+            {
+                Error = $"'{path}' must be a JSON object naming, per roaming network, the peers whose pushed commits this hub takes: {{ \"QA\": [ \"DE-HBB_OTHER\" ] }}.";
+                return false;
+            }
+
+            if (pushesFromJSON.Count > MaxPushers)
+            {
+                Error = $"'{path}' may name at most {MaxPushers} roaming networks.";
+                return false;
+            }
+
+            var pushesFrom = new Dictionary<RoamingNetwork_Id, IReadOnlyList<String>>();
+
+            foreach (var property in pushesFromJSON.Properties())
+            {
+
+                if (!RoamingNetwork_Id.TryParse(property.Name, out var roamingNetworkId))
+                {
+                    Error = $"'{path}' names '{property.Name}', which is no identification of a roaming network.";
+                    return false;
+                }
+
+                if (pushesFrom.ContainsKey(roamingNetworkId))
+                {
+                    Error = $"'{path}' names the roaming network '{roamingNetworkId}' twice.";
+                    return false;
+                }
+
+                if (property.Value is not JArray peersJSON || peersJSON.Any(peer => peer.Type != JTokenType.String))
+                {
+                    Error = $"'{path}.{property.Name}' must be an array of the identifications of peers of this hub, as 'peers' lists them.";
+                    return false;
+                }
+
+                if (peersJSON.Count == 0)
+                {
+                    Error = $"'{path}.{property.Name}' names no peer: leave the roaming network out, and the commits pushed by anybody are taken, or name the peers.";
+                    return false;
+                }
+
+                if (peersJSON.Count > MaxPushers)
+                {
+                    Error = $"'{path}.{property.Name}' may name at most {MaxPushers} peers.";
+                    return false;
+                }
+
+                var peers = new List<String>();
+
+                foreach (var peer in peersJSON.Select(peer => peer.Value<String>()!.Trim()))
+                {
+
+                    if (peer.Length == 0 || peer.Length > 128 || peer.Any(Char.IsWhiteSpace))
+                    {
+                        Error = $"'{path}.{property.Name}' names '{peer}', which is no identification of a peer, as 'peers' lists them.";
+                        return false;
+                    }
+
+                    if (peers.Contains(peer, StringComparer.Ordinal))
+                    {
+                        Error = $"'{path}.{property.Name}' names the peer '{peer}' twice.";
+                        return false;
+                    }
+
+                    peers.Add(peer);
+
+                }
+
+                pushesFrom.Add(roamingNetworkId, peers);
+
+            }
+
+            PushesFrom = pushesFrom;
+            return true;
+
+        }
+
+        #endregion
+
         #region (private static) TryParseStatusRoles(JSON, out StatusRoles, out Error)
 
         /// <summary>
@@ -912,6 +1051,9 @@ namespace cloud.charging.open.RoamingHub.Configuration
             if (Compaction is not null)
                 json.Add(CompactionName, Compaction.ToJSON());
 
+            if (PushesFrom is not null)
+                json.Add(PushesFromName, new JObject(PushesFrom.Select(pushesFrom => new JProperty(pushesFrom.Key.ToString(), new JArray(pushesFrom.Value)))));
+
             return json;
 
         }
@@ -944,6 +1086,9 @@ namespace cloud.charging.open.RoamingHub.Configuration
                           (Compaction.EffectiveTrustLists.Count > 0
                                ? $" and the witnesses approved of the lists of {String.Join(", ", Compaction.EffectiveTrustLists.Select(trustList => $"'{trustList.Curator.IssuerId}'"))}"
                                : "")
+                        : "") +
+                   (EffectivePushesFrom.Count > 0
+                        ? ", taking pushed commits " + String.Join(", ", EffectivePushesFrom.Select(pushesFrom => $"of '{pushesFrom.Key}' from {String.Join(", ", pushesFrom.Value)} only"))
                         : "");
 
         }

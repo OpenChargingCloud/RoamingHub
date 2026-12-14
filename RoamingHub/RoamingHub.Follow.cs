@@ -1213,10 +1213,15 @@ namespace cloud.charging.open.RoamingHub
                                                   FurtherTopics              = [ POI_API.PendingChangeSetsTopic, ShareholderChangesTopic ],
 
                                                   // The other hub judged by its certificate at every handshake, for
-                                                  // "poi", revocation asked (POI3-ISSUES.md S30).
+                                                  // "poi", revocation asked (POI3-ISSUES.md S30); and this one showing
+                                                  // the token of its peer there, where one is set for that server, so
+                                                  // that its pushes are taken (RoamingHub.POIPushes.cs).
                                                   ConfigureWebSocket         = options => {
 
                                                                                    Volatile.Write(ref refused, null);
+
+                                                                                   if (PushTokenFor(At, WebSocketURL) is String token)
+                                                                                       options.SetRequestHeader("Authorization", "Bearer " + token);
 
                                                                                    options.RemoteCertificateValidationCallback = (sender, certificate, chain, policyErrors) => {
                                                                                        var why = WhyPOIServerRefused(WebSocketURL.IdnHost, certificate, chain, policyErrors);

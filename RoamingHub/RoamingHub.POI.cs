@@ -239,13 +239,12 @@ namespace cloud.charging.open.RoamingHub
                                 VerifyCommitSignature         = VerifyOperatorCommitSignature,
 
                                 // The commits of the other holders' hubs, where several make a roaming network and
-                                // this hub is one of them (SHAREHOLDERS.md, phase 7.1): taken from everybody, as a
-                                // change set is - each is checked as every commit, signed by the owners of what it
-                                // changes, or the merge of its parents. Nowhere else: a roaming network this hub
-                                // makes alone, or only follows, is changed by commits of nobody else.
-                                AuthorizeCommitPush           = (request, commits) => commits.Count > 0 &&
-                                                                                      commits.All(commit => commit.RoamingNetworkId == commits[0].RoamingNetworkId) &&
-                                                                                      IsMadeBySeveral(commits[0].RoamingNetworkId),
+                                // this hub is one of them (SHAREHOLDERS.md, phase 7.1): from the peers the "poi"
+                                // section names for it, from everybody where it names none - each is checked as every
+                                // commit, signed by the owners of what it changes, or the merge of its parents. Nowhere
+                                // else: a roaming network this hub makes alone, or only follows, is changed by commits
+                                // of nobody else. See RoamingHub.POIPushes.cs.
+                                AuthorizeCommitPush           = AuthorizePushedCommits,
 
                                 // And an attestation of a head, by the same keys: so that a head is attested by as
                                 // many holders as its quorum requires.

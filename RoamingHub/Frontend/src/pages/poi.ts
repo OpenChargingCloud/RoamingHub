@@ -1,4 +1,4 @@
-import { api, type CompactionWait, type PartySegment, type PublicKey } from '../api/client';
+import { api, type CommitPushes, type CompactionWait, type PartySegment, type PublicKey } from '../api/client';
 import { poiBase, poiList, poiURL, textOf, type Address, type ChargingPool, type Entity, type ListPart, type Query, type Summary } from '../api/poi';
 import { auth } from '../auth';
 import { mountHubKeys, type Mounted } from './poiShareholders';
@@ -121,20 +121,28 @@ interface ListOptions<T> {
 
 /**
  * What is noted of an entry of a list: of a roaming network, what waits there for somebody at this hub as a holder of the
- * keys of its operator, or that its store keeps growing as its compaction waits for witnesses.
+ * keys of its operator, that its store keeps growing as its compaction waits for witnesses, or whose pushed commits it
+ * takes, where several make it.
  */
 export interface Note {
-    kind:  'waiting' | 'witnesses';
-    text:  string;
+    kind:      'waiting' | 'witnesses' | 'pushes';
+    text:      string;
+    /** Of pushes: whether it takes those of anybody. */
+    anybody?:  boolean;
 }
+
+/** The class a note is shown with. */
+const noteClass: Record<Note['kind'], string> = { waiting: 'poi-waiting', witnesses: 'poi-witnesses', pushes: 'poi-pushes' };
 
 /** What is noted of the roaming networks this hub serves, by their identification: what waits there, and for whom. */
 export async function networkNotes(): Promise<Record<string, Note[]>> {
 
-    const [ waiting, compaction ] = await Promise.all([
-                                        api.poi.waiting().catch(() => ({} as Record<string, string[]>)),
-                                        api.poi.compaction().catch(() => ({} as Record<string, CompactionWait>))
-                                    ]);
+    // Whose pushed commits a roaming network takes names peers: said to whoever may read them, and to nobody else.
+    const [ waiting, compaction, pushes ] = await Promise.all([
+                                                api.poi.waiting().catch(() => ({} as Record<string, string[]>)),
+                                                api.poi.compaction().catch(() => ({} as Record<string, CompactionWait>)),
+                                                api.poi.pushes().catch(() => ({} as Record<string, CommitPushes>))
+                                            ]);
 
     const notes: Record<string, Note[]> = {};
 
@@ -143,6 +151,10 @@ export async function networkNotes(): Promise<Record<string, Note[]>> {
 
     for (const [ id, wait ] of Object.entries(compaction))
         (notes[id] ??= []).push({ kind: 'witnesses', text: wait.text });
+
+    for (const [ id, push ] of Object.entries(pushes ?? {}))
+        if (push.takes)
+            (notes[id] ??= []).push({ kind: 'pushes', text: `Pushed commits: it ${push.text}.`, anybody: push.anybody });
 
     return notes;
 
@@ -664,11 +676,14 @@ export const poiNetworksPage: Page = listPage<Summary>({
                 ${notes.some(note => note.kind === 'witnesses')
                     ? html`<span class="badge warn poi-store-grows" title="Its compaction waits for the witnesses the configuration names">store keeps growing</span>`
                     : nothing}
+                ${notes.some(note => note.kind === 'pushes' && note.anybody)
+                    ? html`<span class="badge warn poi-pushes-anybody" title="The configuration names no peers whose pushed commits it takes: poi.pushesFrom">takes pushes from anybody</span>`
+                    : nothing}
             </td>
             <td>${textOf(entry.name)}</td>
             <td class="muted">
                 ${textOf(entry.description)}
-                ${notes.map(note => html`<div class=${note.kind === 'waiting' ? 'poi-waiting' : 'poi-witnesses'}>${note.text}</div>`)}
+                ${notes.map(note => html`<div class=${noteClass[note.kind]}>${note.text}</div>`)}
             </td>
         </tr>`,
     below:        navigate => html`${newNetworkCard(navigate)}${newPartyCard(navigate)}`,

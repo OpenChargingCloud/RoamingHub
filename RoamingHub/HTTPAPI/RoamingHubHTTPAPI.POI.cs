@@ -60,6 +60,8 @@ namespace cloud.charging.open.RoamingHub
             AddHandler(HTTPPath.Root + "v1/poi/RNs",                                        PostRoamingNetwork,         HTTPMethod.POST);
             AddHandler(HTTPPath.Root + "v1/poi/waiting",                                    GetWaiting,                 HTTPMethod.GET);
             AddHandler(HTTPPath.Root + "v1/poi/compaction",                                 GetCompaction,              HTTPMethod.GET);
+            AddHandler(HTTPPath.Root + "v1/poi/pushes",                                     GetPushes,                  HTTPMethod.GET);
+            AddHandler(HTTPPath.Root + "v1/poi/pushes/tokens",                              PostPushToken,              HTTPMethod.POST);
             AddHandler(HTTPPath.Root + "v1/poi/followed",                                   GetFollowed,                HTTPMethod.GET);
             AddHandler(HTTPPath.Root + "v1/poi/followed",                                   PostFollowed,               HTTPMethod.POST);
             AddHandler(HTTPPath.Root + "v1/poi/followed/{roamingNetworkId}",                DeleteFollowed,             HTTPMethod.DELETE);
@@ -274,6 +276,71 @@ namespace cloud.charging.open.RoamingHub
                 json.Add("trustLists", new JArray(trustLists.Select(trustList => trustList.ToJSON())));
 
             return Task.FromResult(JSONResponse(Request, HTTPStatusCode.OK, json));
+
+        }
+
+        #endregion
+
+        #region (private) GetPushes(Request) / PostPushToken(Request)
+
+        /// <summary>
+        /// GET /api/v1/poi/pushes: whose pushed commits the roaming networks here take - every one several make, this hub
+        /// among them, and every one the "poi" section names peers for - {"pushes": {"{roamingNetworkId}": {"takes",
+        /// "from"?, "anybody", "unknown"?, "text"}}, "tokens": [ "https://hub-a.example/poi" ]}: "tokens" the servers this
+        /// hub shows a token at, never the tokens. peers:read, as it names peers.
+        /// </summary>
+        private Task<HTTPResponse> GetPushes(HTTPRequest Request)
+        {
+
+            if (!TryAuthorize(Request, Permission.Read(HubAccess.Peers), false, out _, out var refused))
+                return Task.FromResult(refused);
+
+            return Task.FromResult(
+                       JSONResponse(Request,
+                                    HTTPStatusCode.OK,
+                                    new JObject(new JProperty("pushes", new JObject(RoamingHub.CommitPushes.
+                                                                                        OrderBy(network => network.Key.ToString(), StringComparer.OrdinalIgnoreCase).
+                                                                                        Select (network => new JProperty(network.Key.ToString(), network.Value.ToJSON())))),
+                                                new JProperty("tokens", new JArray(RoamingHub.PushTokenServers))))
+                   );
+
+        }
+
+        /// <summary>
+        /// POST /api/v1/poi/pushes/tokens with {"url": "…", "token": "…"}: show the given token at the given server from now
+        /// on, its POI API, ~/poi, or a roaming network there - the token of the peer the other hub made for this one - and
+        /// none, with "token": null. Kept beside the copies, never read back. poi:edit.
+        /// </summary>
+        /// <remarks>
+        /// 200 with what became of it, 400 where the URL or the token is none.
+        /// </remarks>
+        private async Task<HTTPResponse> PostPushToken(HTTPRequest Request)
+        {
+
+            if (!TryAuthorize(Request, Permission.Edit(HubAccess.POI), true, out var user, out var refused))
+                return refused;
+
+            if (!TryParseJSONObject(Request, out var json, out var errorResponse))
+                return errorResponse;
+
+            if (json["url"] is not JValue { Type: JTokenType.String } url ||
+                !json.TryGetValue("token", out var tokenJSON)              ||
+                tokenJSON.Type is not (JTokenType.String or JTokenType.Null))
+            {
+                return ErrorJSON(Request, HTTPStatusCode.BadRequest, "A token is set with {\"url\": \"https://hub-a.example/poi\", \"token\": \"…\"}, and taken back with \"token\": null.");
+            }
+
+            var result = await RoamingHub.SetPushToken(url.Value<String>()!, tokenJSON.Type == JTokenType.Null ? null : tokenJSON.Value<String>());
+
+            if (!result.Success)
+                return ErrorJSON(Request, HTTPStatusCode.BadRequest, result.Message);
+
+            Log.Notice($"'{user.Id}': {result.Message}", "poi", "web", "push", "security");
+
+            return JSONResponse(Request,
+                                HTTPStatusCode.OK,
+                                new JObject(new JProperty("tokens",  new JArray(RoamingHub.PushTokenServers)),
+                                            new JProperty("message", result.Message)));
 
         }
 

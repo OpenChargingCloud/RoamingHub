@@ -1000,6 +1000,21 @@ approved and leaves the rest until somebody says `sign`, which its log says.
 `[ "https://hub-c.example/poi/RNs/QA" ]`: the hub is connected with them as
 well while it holds a key of its operator, beside those the roaming network
 names itself.
+`pushesFrom` names, per roaming network several make, this hub among them,
+the peers of this hub whose pushed commits it takes - the hubs of the other
+holders, each showing the token of its peer here: `{ "QA": [ "DE-HBB_HUB" ]
+}`. Any other sender is refused, and the log says why; a roaming network it
+names no peers for takes the commits pushed by anybody, said once in the log
+and shown as *takes pushes from anybody*. The token a hub shows at another
+hub is not in the file, as nothing in it is secret: `roamingNetworks token
+<url> <token>` sets the one of its peer at that server, `https://hub-a.example/poi`,
+kept beside the copies in `poi/pushTokens.json` for nobody but the account the
+hub runs under, never shown back, kept out of the command history, sent only
+over TLS or to this machine; `roamingNetworks untoken <url>` takes it back, and
+`roamingNetworks pushes` shows what each roaming network takes and where a token
+is set, as `GET /api/v1/poi/pushes` and `POST /api/v1/poi/pushes/tokens` do. A
+hub showing a token the other hub does not know is refused its connection there
+altogether, also to follow.
 What the section names no longer is
 not undone: `roamingNetworks unfollow <id>` deletes a copy. Whom a hub admits
 is not in it: admitting stays with somebody.
@@ -1091,6 +1106,7 @@ stops the start.
   "allowedOrigins":             [ "https://map.example.org" ],
   "url":                        "https://hub-b.example/poi",
   "follow":                     [ { "trustAnchor": "https://hub-a.example/poi/RNs/QA/trustAnchor/…", "hold": true, "signCommits": "approved", "alsoAt": [ "https://hub-c.example/poi/RNs/QA" ] } ],
+  "pushesFrom":                 { "QA": [ "DE-HBA_HUB", "DE-HBC_HUB" ] },
   "compaction":                 { "requiredWitnesses": 2, "witnesses": [ { "witness": "witness-a.example", "organization": "A", "key": { "@id": "…", "key": "…" } },
                                                                          { "witness": "witness-b.example", "organization": "B", "key": { "@id": "…", "key": "…" } } ],
                                   "trustLists": [ { "curator": { "issuerId": "DE-TL", "urls": [ "https://curator.example.org/poi/trustLists/DE-TL" ], "holders": [ [ "…" ] ] },

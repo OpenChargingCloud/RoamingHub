@@ -658,6 +658,9 @@ operator sending its change sets there - gets to everybody while any way between
 - **Commits of other hubs are taken** where several hold the keys of the operator and this hub is one of them
   (`AuthorizeCommitPush`), whether it made the roaming network or follows it, from everybody, as a change set
   is: each is checked as every commit. Not where a hub makes a roaming network alone, or only follows it.
+  Since 2026-12-14 (POI3-ISSUES.md, task "commit pushes between hubs", step 2) only from the peers `pushesFrom`
+  names for the roaming network, each showing the token of its peer here, which `roamingNetworks token` sets at
+  the hub pushing; from everybody where it names none, said in the log, for the transition (Achim).
 - **A holder renews its signing key at its own hub**: committed in its copy, signed by its new key, and sent on
   from there. It was sent to the hub where the roaming network is made before. Nothing else is committed at a
   hub following yet: change sets and the runtime status sent there are refused as before (7.3).
