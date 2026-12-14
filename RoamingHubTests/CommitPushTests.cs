@@ -365,6 +365,103 @@ namespace cloud.charging.open.RoamingHub.Tests
 
         #endregion
 
+        #region ATokenRefusedThereIsLeftOutUntilItIsShownAgain()
+
+        /// <summary>
+        /// The other hub shows a token this hub does not know. That cost it the connection here altogether, also to follow;
+        /// now it follows on without the token, says so, and shows it again after a while - refused again here - and at
+        /// once when the token of the peer named is set.
+        /// </summary>
+        [Test]
+        public async Task ATokenRefusedThereIsLeftOutUntilItIsShownAgain()
+        {
+
+            var id                 = RoamingNetwork_Id.Parse("QA");
+
+            Assert.That(RoamingHub.CreateRoamingNetwork(id).Success,  Is.True);
+
+            using var admin        = await SignedIn();
+
+            var (_, named)         = await AddPeer(admin, "HBB");
+
+            var second             = await AnotherHub();
+            var server             = $"{RoamingHub.WebInterfaceURL.ToString().TrimEnd('/')}/{RoamingHub.POIPathSegment}";
+            var unknown            = "token-of-no-peer-here-0123456789";
+
+            IReadOnlyList<String> SaidThere()
+                => [ .. second.Log.Recent(500, Tag: "push").Select(entry => entry.Message) ];
+
+            IReadOnlyList<String> SaidHere()
+                => [ .. RoamingHub.Log.Recent(500, Tag: "websocket").Select(entry => entry.Message) ];
+
+            var set                = await second.SetPushToken(server, unknown);
+
+            #region Followed without the token refused
+
+            var anchor             = HistoryOf(RoamingHub, "QA").Head.RoamingNetwork;
+            var following          = await second.FollowRoamingNetwork(anchor.CreateTrustAnchor(anchor.Operator!.KeyStatement!, URLOf(RoamingHub, "QA")).ToQRCode());
+
+            var caughtUp           = await Until(() => second.POI.TryGetRoamingNetworkHistory(id, out var copy) &&
+                                                       copy.Head.Commit.Id == HistoryOf(RoamingHub, "QA").Head.Commit.Id);
+            var refusedHere        = SaidHere().Any(said => said.Contains("was refused the WebSocket") && said.Contains("its token is the token of no peer of this hub"));
+            var leftOut            = second.RefusedPushTokens.ContainsKey(server);
+            var saidThere          = SaidThere().Count(said => said.Contains($"The token set for '{server}' is refused there"));
+
+            String[] listed;
+
+            using (var cli = new HubCLI(second))
+                listed = await cli.Execute("roamingNetworks pushes");
+
+            #endregion
+
+            #region Shown again after a while, and refused again
+
+            second.PushTokenRetryAfter = TimeSpan.Zero;
+
+            await second.AdvanceShareholders();
+
+            var shownAgain         = SaidThere().Any(said => said.Contains($"The token set for '{server}', refused there since"));
+            var refusedAgain       = await Until(() => SaidThere().Count(said => said.Contains($"The token set for '{server}' is refused there")) >= 2);
+
+            second.PushTokenRetryAfter = TimeSpan.FromMinutes(10);
+
+            #endregion
+
+            #region The token of the peer named: shown at once, and taken
+
+            var setNamed           = await second.SetPushToken(server, named);
+            var takenHere          = await Until(() => SaidHere().Any(said => said.Contains($"The peer '{NamedPeer}' opened the WebSocket of the roaming network 'QA'")));
+            var leftOutNoLonger    = !second.RefusedPushTokens.ContainsKey(server);
+            var stillFollowed      = await Until(() => second.FollowedRoamingNetworks.Single().IsConnected);
+
+            #endregion
+
+            using (Assert.EnterMultipleScope())
+            {
+
+                Assert.That(set.Success,                                     Is.True,  set.Message);
+                Assert.That(caughtUp,                                        Is.True,  second.FollowedRoamingNetworks.FirstOrDefault()?.Error ?? following.Message);
+                Assert.That(refusedHere,                                     Is.True,  String.Join(Environment.NewLine, SaidHere()));
+                Assert.That(leftOut,                                         Is.True,  "the token refused is not said to be refused");
+                Assert.That(saidThere,                                       Is.EqualTo(1), String.Join(Environment.NewLine, SaidThere()));
+                Assert.That(String.Join(Environment.NewLine, listed),        Does.Contain($"The token set for {server} is refused there since"));
+
+                Assert.That(shownAgain,                                      Is.True,  String.Join(Environment.NewLine, SaidThere()));
+                Assert.That(refusedAgain,                                    Is.True,  String.Join(Environment.NewLine, SaidThere()));
+
+                Assert.That(setNamed.Success,                                Is.True,  setNamed.Message);
+                Assert.That(takenHere,                                       Is.True,  String.Join(Environment.NewLine, SaidHere()));
+                Assert.That(leftOutNoLonger,                                 Is.True,  "the token of the peer named is still left out");
+                Assert.That(stillFollowed,                                   Is.True,  second.FollowedRoamingNetworks.Single().Error);
+
+                Assert.That(SaidThere().Concat(SaidHere()).Concat(listed),   Has.None.Contains(unknown).And.None.Contains(named), "a token is never said");
+
+            }
+
+        }
+
+        #endregion
+
         #region ATokenIsRefusedWhereItIsNone(URL, Token)
 
         [TestCase("ftp://hub-a.example/poi",       "secret")]

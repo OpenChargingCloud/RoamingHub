@@ -601,6 +601,19 @@ namespace cloud.charging.open.RoamingHub
 
                 #endregion
 
+                // A token refused at another hub, shown there again once a while has passed (RoamingHub.POIPushes.cs).
+                if (Only is null)
+                {
+                    try
+                    {
+                        await RetryRefusedPushTokens();
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Exception(e, "The tokens refused at other hubs could not be shown again.", "poi", "push");
+                    }
+                }
+
                 #region Where it is followed
 
                 if (NetworkOperator.Holder is String self)

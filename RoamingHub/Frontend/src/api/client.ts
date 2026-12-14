@@ -625,8 +625,12 @@ export const api = {
          */
         pushes: () => request<{ pushes?: Record<string, CommitPushes>, tokens?: string[] }>('GET', '/poi/pushes').then(answer => answer.pushes ?? {}),
 
-        /** The servers this hub shows a token at, ~/poi at other hubs; never the tokens. */
-        pushTokens: () => request<{ tokens?: string[] }>('GET', '/poi/pushes').then(answer => answer.tokens ?? []),
+        /**
+         * The servers this hub shows a token at, ~/poi at other hubs, never the tokens; and those whose hub refused it,
+         * with since when, connected to without it until it is shown again.
+         */
+        pushTokens: () => request<{ tokens?: string[], refused?: Record<string, string> }>('GET', '/poi/pushes').
+                              then(answer => ({ tokens: answer.tokens ?? [], refused: answer.refused ?? {} })),
 
         /**
          * Show the given token - the one of the peer the other hub made for this one - at the given server from now on,

@@ -1176,6 +1176,7 @@ namespace cloud.charging.open.RoamingHub
             var     trust      = Network.Trust;
             String? lastError  = null;
             String? refused    = null;
+            String? tokenAt    = null;
 
             RoamingNetwork? Head()
                 => Network.History?.Head.RoamingNetwork;
@@ -1220,8 +1221,12 @@ namespace cloud.charging.open.RoamingHub
 
                                                                                    Volatile.Write(ref refused, null);
 
-                                                                                   if (PushTokenFor(At, WebSocketURL) is String token)
-                                                                                       options.SetRequestHeader("Authorization", "Bearer " + token);
+                                                                                   var shown = PushTokenFor(At, WebSocketURL);
+
+                                                                                   Volatile.Write(ref tokenAt, shown?.Server);
+
+                                                                                   if (shown is { } token)
+                                                                                       options.SetRequestHeader("Authorization", "Bearer " + token.Token);
 
                                                                                    options.RemoteCertificateValidationCallback = (sender, certificate, chain, policyErrors) => {
                                                                                        var why = WhyPOIServerRefused(WebSocketURL.IdnHost, certificate, chain, policyErrors);
@@ -1276,6 +1281,10 @@ namespace cloud.charging.open.RoamingHub
             };
 
             peer.OnError += (_, description, exception) => {
+
+                // The token shown refused there: connected to without it next time, rather than not at all.
+                if (Volatile.Read(ref tokenAt) is String server && RefusesCredentials(exception))
+                    PushTokenRefused(server, Network.Id, At);
 
                 // A handshake refused here says why, rather than that it failed.
                 if (Volatile.Read(ref refused) is String why)

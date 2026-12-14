@@ -1014,8 +1014,10 @@ over TLS or to this machine; `roamingNetworks untoken <url>` takes it back, and
 `roamingNetworks pushes` shows what each roaming network takes and where a token
 is set, as `GET /api/v1/poi/pushes` and `POST /api/v1/poi/pushes/tokens` do, and
 *Tokens shown at other hubs* below the list of the roaming networks. A
-hub showing a token the other hub does not know is refused its connection there
-altogether, also to follow.
+hub showing a token the other hub refuses - unknown there, or of a peer
+suspended - connects there without it, following on as anybody may, says so
+once in its log and as *refused there* where the tokens are shown, and shows
+it again after ten minutes, or at once when it is set again.
 What the section names no longer is
 not undone: `roamingNetworks unfollow <id>` deletes a copy. Whom a hub admits
 is not in it: admitting stays with somebody.

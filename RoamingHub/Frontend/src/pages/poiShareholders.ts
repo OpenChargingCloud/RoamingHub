@@ -98,6 +98,7 @@ export function mountHubKeys(content: HTMLElement): Mounted {
     let followSaid:    Said | null                   = null;
     let operatorSaid:  Said | null                   = null;
     let tokens:        string[] | null               = null;
+    let tokensRefused: Record<string, string>        = {};
     let tokenSaid:     Said | null                   = null;
     let busy                                         = false;
     let released                                     = false;
@@ -294,6 +295,11 @@ export function mountHubKeys(content: HTMLElement): Mounted {
 
     }
 
+    /** Why a token is shown as refused there, as the title of its badge. */
+    function refusedTitle(since: string): string {
+        return `Refused there since ${since}: connected to without it, and shown again after a while, or when it is set again.`;
+    }
+
     function tokensCard(): TemplateResult | typeof nothing {
 
         if (!mayEdit)
@@ -323,7 +329,13 @@ export function mountHubKeys(content: HTMLElement): Mounted {
                                       <tbody>
                                           ${repeat(tokens, server => server, server => html`
                                               <tr data-server=${server}>
-                                                  <td><code class="path">${server}</code> <span class="badge ok">token set</span></td>
+                                                  <td>
+                                                      <code class="path">${server}</code> <span class="badge ok">token set</span>
+                                                      ${tokensRefused[server]
+                                                          ? html`<span class="badge warn poi-token-refused"
+                                                                       title=${refusedTitle(tokensRefused[server]!)}>refused there</span>`
+                                                          : nothing}
+                                                  </td>
                                                   <td><button type="button" class="btn small danger" ?disabled=${busy}
                                                               @click=${() => takeBackToken(server)}>Take it back</button></td>
                                               </tr>`)}
@@ -474,7 +486,8 @@ export function mountHubKeys(content: HTMLElement): Mounted {
         followed  = nowFollowed;
         waiting   = nowWaiting;
         operator  = nowOperator ?? operator;
-        tokens    = nowTokens;
+        tokens         = nowTokens?.tokens  ?? null;
+        tokensRefused  = nowTokens?.refused ?? {};
 
         draw();
 

@@ -487,10 +487,15 @@ namespace cloud.charging.open.RoamingHub.CommandLine
                 lines.Add("No roaming network here takes pushed commits: none is made by several, this hub among them, and the configuration names no peers for one.");
 
             var servers = cli.Hub.PushTokenServers;
+            var tokensRefused = cli.Hub.RefusedPushTokens;
 
             lines.Add(servers.Count > 0
                           ? $"This hub shows a token at {String.Join(", ", servers)}."
                           : $"This hub shows a token at no other hub: '{CommandName} token <url> <token>' sets the one of its peer there.");
+
+            foreach (var (server, since) in tokensRefused.OrderBy(token => token.Key, StringComparer.OrdinalIgnoreCase))
+                lines.Add($"  The token set for {server} is refused there since {since:u}: connected to without it, shown again after " +
+                          $"{cli.Hub.PushTokenRetryAfter.TotalMinutes:0.#} minutes or when it is set again.");
 
             return [ .. lines ];
 

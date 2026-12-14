@@ -18,6 +18,7 @@
 #region Usings
 
 using System.Collections.Concurrent;
+using System.Net.WebSockets;
 
 using Newtonsoft.Json.Linq;
 
@@ -58,6 +59,13 @@ namespace cloud.charging.open.RoamingHub
     /// connections there are opened anew when it changes. Nobody reads it back: what is shown is the server it is set
     /// for.
     /// </para>
+    /// <para>
+    /// A token the other hub refuses - one it does not know, or of a peer it suspended - would cost the connection there
+    /// altogether, as the other hub refuses every credential it does not know rather than take it for nobody's. So this
+    /// hub connects there without it then, following on as anybody may, and says so once in its log and wherever the
+    /// tokens are shown: what it pushes is taken there only where that hub takes the commits of anybody. It shows the
+    /// token again after <see cref="PushTokenRetryAfter"/>, when it looks, and at once when the token is set again.
+    /// </para>
     /// </remarks>
     public partial class RoamingHub
     {
@@ -84,6 +92,23 @@ namespace cloud.charging.open.RoamingHub
         private readonly ConcurrentDictionary<RoamingNetwork_Id, Byte>  anonymousPushesSaid   = new ();
         private readonly ConcurrentDictionary<String, DateTimeOffset>   pushRefusalsSaid      = new ();
         private readonly ConcurrentDictionary<String, Byte>             plainTokenRefusalSaid = new (StringComparer.OrdinalIgnoreCase);
+        private readonly ConcurrentDictionary<String, DateTimeOffset>   pushTokensRefused     = new (StringComparer.OrdinalIgnoreCase);
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>
+        /// How long a token refused at another hub is left out there before it is shown again: ten minutes by default.
+        /// </summary>
+        public TimeSpan PushTokenRetryAfter { get; set; } = TimeSpan.FromMinutes(10);
+
+        /// <summary>
+        /// The servers whose hub refused the token set for them, with since when: connected to without it until it is
+        /// shown again.
+        /// </summary>
+        public IReadOnlyDictionary<String, DateTimeOffset> RefusedPushTokens
+            => new Dictionary<String, DateTimeOffset>(pushTokensRefused, StringComparer.OrdinalIgnoreCase);
 
         #endregion
 
@@ -248,7 +273,8 @@ namespace cloud.charging.open.RoamingHub
                 if (Token is null && !known)
                     return (true, $"This hub shows no token at '{server}'.");
 
-                if (Token is not null && known && old == Token)
+                // The same again: shown at once, where it was refused there.
+                if (Token is not null && known && old == Token && !pushTokensRefused.ContainsKey(server))
                     return (true, $"This hub shows that token at '{server}' already.");
 
                 if (Token is null)
@@ -256,9 +282,12 @@ namespace cloud.charging.open.RoamingHub
                 else
                     tokens[server] = Token;
 
-                SavePushTokens(tokens);
+                if (Token != old)
+                    SavePushTokens(tokens);
 
             }
+
+            pushTokensRefused.TryRemove(server, out _);
 
             await RenewPeersAt(server);
 
@@ -277,22 +306,26 @@ namespace cloud.charging.open.RoamingHub
         #region (private) PushTokenFor(At, WebSocketURL)
 
         /// <summary>
-        /// The token this hub shows at the copy at the given URL, ~/RNs/{RN_Id}, connected to over the given WebSocket: none
-        /// where none is set for its server, and none over a connection without TLS to another machine, where everybody on
-        /// the way would read it.
+        /// The token this hub shows at the copy at the given URL, ~/RNs/{RN_Id}, connected to over the given WebSocket, with
+        /// the server it is set for: none where none is set for its server, none while the hub there refuses it, and none
+        /// over a connection without TLS to another machine, where everybody on the way would read it.
         /// </summary>
-        private String? PushTokenFor(String  At,
-                                     Uri     WebSocketURL)
+        private (String Server, String Token)? PushTokenFor(String  At,
+                                                            Uri     WebSocketURL)
         {
 
-            String? token = null;
+            String? token  = null;
+            String? server = null;
 
             lock (pushTokensLock)
-                foreach (var (server, known) in PushTokens())
-                    if (At.TrimEnd('/').StartsWith(server + "/RNs/", StringComparison.OrdinalIgnoreCase))
-                        token = known;
+                foreach (var (known, knownToken) in PushTokens())
+                    if (At.TrimEnd('/').StartsWith(known + "/RNs/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        server = known;
+                        token  = knownToken;
+                    }
 
-            if (token is null)
+            if (token is null || server is null || pushTokensRefused.ContainsKey(server))
                 return null;
 
             if (WebSocketURL.Scheme != "wss" && !WebSocketURL.IsLoopback)
@@ -306,7 +339,71 @@ namespace cloud.charging.open.RoamingHub
 
             }
 
-            return token;
+            return (server, token);
+
+        }
+
+        #endregion
+
+        #region (private) PushTokenRefused(Server, RoamingNetworkId, At, Exception) / RetryRefusedPushTokens()
+
+        /// <summary>
+        /// Whether the given failure of a connection is the hub there refusing the credentials shown: its upgrade request
+        /// answered 401.
+        /// </summary>
+        private static Boolean RefusesCredentials(Exception? Exception)
+        {
+
+            for (var exception = Exception; exception is not null; exception = exception.InnerException)
+                if (exception is WebSocketException webSocketException && webSocketException.Message.Contains("'401'", StringComparison.Ordinal))
+                    return true;
+
+            return false;
+
+        }
+
+        /// <summary>
+        /// The hub at the given server refused the token set for it, connecting to the given copy there: connected to without
+        /// it from now on, until it is shown again.
+        /// </summary>
+        private void PushTokenRefused(String             Server,
+                                      RoamingNetwork_Id  RoamingNetworkId,
+                                      String             At)
+        {
+
+            if (pushTokensRefused.TryAdd(Server, TimeProvider.GetUtcNow()))
+                Log.Warning($"The token set for '{Server}' is refused there: the hub there knows it as the token of none of its peers allowed in. " +
+                            $"The roaming network '{RoamingNetworkId}' is followed at '{At}' without it from now on, and what this hub pushes there is " +
+                            $"taken only where that hub takes the commits of anybody. It is shown there again in {PushTokenRetryAfter.TotalMinutes:0.#} minutes, " +
+                            $"or at once when it is set again: '{CommandLine.RoamingNetworksCommand.CommandName} token <url> <token>'.",
+                            "poi", "push", "security");
+
+        }
+
+        /// <summary>
+        /// Show the tokens refused long enough ago again: called when this hub looks.
+        /// </summary>
+        private async Task RetryRefusedPushTokens()
+        {
+
+            var now = TimeProvider.GetUtcNow();
+
+            foreach (var (server, since) in pushTokensRefused.ToArray())
+                if (now - since >= PushTokenRetryAfter && pushTokensRefused.TryRemove(server, out _))
+                {
+
+                    Log.Info($"The token set for '{server}', refused there since {since:u}, is shown there again.", "poi", "push");
+
+                    try
+                    {
+                        await RenewPeersAt(server);
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Exception(e, $"The connections to '{server}' could not be opened anew.", "poi", "push");
+                    }
+
+                }
 
         }
 

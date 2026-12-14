@@ -286,8 +286,9 @@ namespace cloud.charging.open.RoamingHub
         /// <summary>
         /// GET /api/v1/poi/pushes: whose pushed commits the roaming networks here take - every one several make, this hub
         /// among them, and every one the "poi" section names peers for - {"pushes": {"{roamingNetworkId}": {"takes",
-        /// "from"?, "anybody", "unknown"?, "text"}}, "tokens": [ "https://hub-a.example/poi" ]}: "tokens" the servers this
-        /// hub shows a token at, never the tokens. peers:read, as it names peers.
+        /// "from"?, "anybody", "unknown"?, "text"}}, "tokens": [ "https://hub-a.example/poi" ], "refused"?: {"{server}":
+        /// "{since}"}}: "tokens" the servers this hub shows a token at, never the tokens, "refused" those whose hub refused
+        /// it, connected to without it until it is shown again. peers:read, as it names peers.
         /// </summary>
         private Task<HTTPResponse> GetPushes(HTTPRequest Request)
         {
@@ -295,14 +296,18 @@ namespace cloud.charging.open.RoamingHub
             if (!TryAuthorize(Request, Permission.Read(HubAccess.Peers), false, out _, out var refused))
                 return Task.FromResult(refused);
 
-            return Task.FromResult(
-                       JSONResponse(Request,
-                                    HTTPStatusCode.OK,
-                                    new JObject(new JProperty("pushes", new JObject(RoamingHub.CommitPushes.
-                                                                                        OrderBy(network => network.Key.ToString(), StringComparer.OrdinalIgnoreCase).
-                                                                                        Select (network => new JProperty(network.Key.ToString(), network.Value.ToJSON())))),
-                                                new JProperty("tokens", new JArray(RoamingHub.PushTokenServers))))
-                   );
+            var json = new JObject(new JProperty("pushes", new JObject(RoamingHub.CommitPushes.
+                                                                           OrderBy(network => network.Key.ToString(), StringComparer.OrdinalIgnoreCase).
+                                                                           Select (network => new JProperty(network.Key.ToString(), network.Value.ToJSON())))),
+                                   new JProperty("tokens", new JArray(RoamingHub.PushTokenServers)));
+
+            var tokensRefused = RoamingHub.RefusedPushTokens;
+
+            if (tokensRefused.Count > 0)
+                json.Add("refused", new JObject(tokensRefused.OrderBy(token => token.Key, StringComparer.OrdinalIgnoreCase).
+                                                              Select (token => new JProperty(token.Key, token.Value.ToString("o")))));
+
+            return Task.FromResult(JSONResponse(Request, HTTPStatusCode.OK, json));
 
         }
 

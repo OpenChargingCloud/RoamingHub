@@ -209,7 +209,7 @@ describe('what this hub follows, and the operator it is', () => {
         const root = await open(hubKeys, '/poi/RNs', [ 'poi:edit' ],
                                 one => hub([], one => {
                                            if (one.path === '/poi/pushes')
-                                               return { pushes: {}, tokens };
+                                               return { pushes: {}, tokens, refused: tokens.length > 0 ? { [tokens[0]!]: '2026-12-14T10:00:00.0000000+00:00' } : {} };
                                            if (one.method !== 'POST' || one.path !== '/poi/pushes/tokens')
                                                return undefined;
                                            const body = one.body as { url: string, token: string | null };
@@ -227,6 +227,8 @@ describe('what this hub follows, and the operator it is', () => {
         assert.deepEqual(asked.find(one => one.method === 'POST')!.body, { url: 'https://hub-a.example/poi/RNs/QA', token: secret });
         assert.match(root.querySelector('#push-token-said')!.textContent!, /shows the token set at/);
         assert.equal(root.querySelector('tr[data-server="https://hub-a.example/poi"] .badge')!.textContent, 'token set');
+        assert.equal(root.querySelector('tr[data-server="https://hub-a.example/poi"] .poi-token-refused')!.textContent, 'refused there');
+        assert.match(root.querySelector('tr[data-server="https://hub-a.example/poi"] .poi-token-refused')!.getAttribute('title')!, /since 2026-12-14T10:00/);
         assert.equal(field(root, '#push-token-form', 'token').value, '', 'the token stays in the form');
         assert.equal(field(root, '#push-token-form', 'token').type,  'password');
         assert.ok(!root.textContent!.includes(secret), 'the token is shown');
