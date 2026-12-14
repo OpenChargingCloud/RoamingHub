@@ -1012,7 +1012,8 @@ kept beside the copies in `poi/pushTokens.json` for nobody but the account the
 hub runs under, never shown back, kept out of the command history, sent only
 over TLS or to this machine; `roamingNetworks untoken <url>` takes it back, and
 `roamingNetworks pushes` shows what each roaming network takes and where a token
-is set, as `GET /api/v1/poi/pushes` and `POST /api/v1/poi/pushes/tokens` do. A
+is set, as `GET /api/v1/poi/pushes` and `POST /api/v1/poi/pushes/tokens` do, and
+*Tokens shown at other hubs* below the list of the roaming networks. A
 hub showing a token the other hub does not know is refused its connection there
 altogether, also to follow.
 What the section names no longer is

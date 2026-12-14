@@ -224,9 +224,10 @@ namespace cloud.charging.open.RoamingHub
                                                                           String?  Token)
         {
 
+            // Not said back: a token pasted into the wrong field would be said with it.
             if (!TryServerOf(URL, out var server))
-                return (false, $"'{URL}' is no URL of the POI API of another hub over http or https, e.g. \"https://hub-a.example/poi\", " +
-                               $"nor of a roaming network there, \"https://hub-a.example/poi/RNs/QA\".");
+                return (false, "That is no URL of the POI API of another hub over http or https, e.g. \"https://hub-a.example/poi\", " +
+                               "nor of a roaming network there, \"https://hub-a.example/poi/RNs/QA\".");
 
             if (Token is not null)
             {

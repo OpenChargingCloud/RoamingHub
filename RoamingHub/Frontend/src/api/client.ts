@@ -625,6 +625,15 @@ export const api = {
          */
         pushes: () => request<{ pushes?: Record<string, CommitPushes>, tokens?: string[] }>('GET', '/poi/pushes').then(answer => answer.pushes ?? {}),
 
+        /** The servers this hub shows a token at, ~/poi at other hubs; never the tokens. */
+        pushTokens: () => request<{ tokens?: string[] }>('GET', '/poi/pushes').then(answer => answer.tokens ?? []),
+
+        /**
+         * Show the given token - the one of the peer the other hub made for this one - at the given server from now on,
+         * ~/poi there or a roaming network there; none, where it is null. Kept beside the copies, never read back.
+         */
+        pushToken: (url: string, token: string | null) => request<{ tokens: string[]; message: string }>('POST', '/poi/pushes/tokens', { url, token }),
+
         /** The same, and the trust lists of curators the configuration takes compaction witnesses from. */
         compactionStatus: () => request<{ compaction?: Record<string, CompactionWait>, trustLists?: CompactionTrustList[] }>('GET', '/poi/compaction').
                                     then(answer => ({ compaction: answer.compaction ?? {}, trustLists: answer.trustLists ?? [] })),

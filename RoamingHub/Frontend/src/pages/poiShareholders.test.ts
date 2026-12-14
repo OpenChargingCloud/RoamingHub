@@ -196,6 +196,63 @@ describe('what this hub follows, and the operator it is', () => {
 
     });
 
+    it('sets a token shown at another hub, never showing it, and takes one back once confirmed', async () => {
+
+        const secret             = 'v3ry-s3cret-t0ken';
+        let   tokens: string[]   = [];
+
+        const nobody = await open(hubKeys, '/poi/RNs', null, hub([ followedQA ]), root => root.querySelector('#followed-table') !== null);
+
+        assert.equal(nobody.querySelector('.poi-push-tokens'), null, 'the tokens for nobody signed in');
+        assert.ok(!asked.some(one => one.path === '/poi/pushes'), 'the tokens were asked for nobody');
+
+        const root = await open(hubKeys, '/poi/RNs', [ 'poi:edit' ],
+                                one => hub([], one => {
+                                           if (one.path === '/poi/pushes')
+                                               return { pushes: {}, tokens };
+                                           if (one.method !== 'POST' || one.path !== '/poi/pushes/tokens')
+                                               return undefined;
+                                           const body = one.body as { url: string, token: string | null };
+                                           tokens = body.token === null ? [] : [ 'https://hub-a.example/poi' ];
+                                           return { tokens, message: body.token === null ? 'This hub shows no token there any more.' : "This hub shows the token set at 'https://hub-a.example/poi' from now on." };
+                                       })(one),
+                                root => root.querySelector('#push-tokens-none') !== null);
+
+        type(field(root, '#push-token-form', 'url'),   'https://hub-a.example/poi/RNs/QA');
+        type(field(root, '#push-token-form', 'token'), secret);
+        submit(root, '#push-token-form');
+
+        await until(() => root.querySelector('#push-tokens-table') !== null, 'the server was not shown');
+
+        assert.deepEqual(asked.find(one => one.method === 'POST')!.body, { url: 'https://hub-a.example/poi/RNs/QA', token: secret });
+        assert.match(root.querySelector('#push-token-said')!.textContent!, /shows the token set at/);
+        assert.equal(root.querySelector('tr[data-server="https://hub-a.example/poi"] .badge')!.textContent, 'token set');
+        assert.equal(field(root, '#push-token-form', 'token').value, '', 'the token stays in the form');
+        assert.equal(field(root, '#push-token-form', 'token').type,  'password');
+        assert.ok(!root.textContent!.includes(secret), 'the token is shown');
+
+        const confirm  = window.confirm;
+        window.confirm = (text?: unknown) => { said.push(String(text)); return false; };
+
+        try
+        {
+            root.querySelector<HTMLButtonElement>('tr[data-server="https://hub-a.example/poi"] button')!.click();
+            assert.match(said.at(-1)!, /takes none of them from then on/);
+            assert.deepEqual(posted(), [ 'POST /poi/pushes/tokens' ]);
+        }
+        finally
+        {
+            window.confirm = confirm;
+        }
+
+        root.querySelector<HTMLButtonElement>('tr[data-server="https://hub-a.example/poi"] button')!.click();
+
+        await until(() => root.querySelector('#push-tokens-none') !== null, 'the token was not taken back');
+
+        assert.deepEqual(asked.filter(one => one.method === 'POST').at(-1)!.body, { url: 'https://hub-a.example/poi', token: null });
+
+    });
+
     it('shows the operator this hub is to whoever may edit, and to nobody else', async () => {
 
         const viewer = await open(hubKeys, '/poi/RNs', [ 'peers:read' ], hub([ followedQA ]), root => root.querySelector('#followed-table') !== null);

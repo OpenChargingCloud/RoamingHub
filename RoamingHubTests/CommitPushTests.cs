@@ -371,6 +371,7 @@ namespace cloud.charging.open.RoamingHub.Tests
         [TestCase("https://hub-a.example/poi?x=1", "secret")]
         [TestCase("https://hub-a.example/poi",     "two words")]
         [TestCase("https://hub-a.example/poi",     "")]
+        [TestCase("v3ry-s3cret-t0ken",             "v3ry-s3cret-t0ken")]
         public async Task ATokenIsRefusedWhereItIsNone(String URL, String Token)
         {
 
@@ -380,6 +381,7 @@ namespace cloud.charging.open.RoamingHub.Tests
             {
                 Assert.That(result.Success,                Is.False);
                 Assert.That(RoamingHub.PushTokenServers,   Is.Empty);
+                Assert.That(result.Message,                Does.Not.Contain("secret").And.Not.Contain("s3cret"), "what was typed is said back");
             }
 
         }

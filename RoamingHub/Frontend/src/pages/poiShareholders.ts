@@ -80,11 +80,12 @@ function saidView(id: string, said: Said | null): TemplateResult {
 
 
 /**
- * The roaming networks of other servers this hub follows, with a form to follow one, and the roaming network operator
- * this hub is, with its keys replaced and itself renamed: below the list of the roaming networks.
+ * The roaming networks of other servers this hub follows, with a form to follow one, the tokens it shows at other hubs
+ * to push its commits there, and the roaming network operator this hub is, with its keys replaced and itself renamed:
+ * below the list of the roaming networks.
  *
- * What is followed is shown to everybody, once there is one. The forms and the operator are for whoever may edit the
- * roaming networks, poi:edit.
+ * What is followed is shown to everybody, once there is one. The forms, the tokens and the operator are for whoever may
+ * edit the roaming networks, poi:edit.
  */
 export function mountHubKeys(content: HTMLElement): Mounted {
 
@@ -96,6 +97,8 @@ export function mountHubKeys(content: HTMLElement): Mounted {
     let update:        NetworkOperatorUpdate | null  = null;
     let followSaid:    Said | null                   = null;
     let operatorSaid:  Said | null                   = null;
+    let tokens:        string[] | null               = null;
+    let tokenSaid:     Said | null                   = null;
     let busy                                         = false;
     let released                                     = false;
     let again:         ReturnType<typeof setTimeout> | undefined;
@@ -152,6 +155,30 @@ export function mountHubKeys(content: HTMLElement): Mounted {
         void act(async () => {
             followSaid = { text: (await api.poi.followed.unfollow(roamingNetworkId)).message, failed: false };
         }, said => followSaid = said);
+
+    }
+
+    /** Show a token at another hub: read, and then forgotten here, as the hub never shows it again. */
+    function setToken(form: HTMLFormElement): void {
+
+        const url    = field(form, 'url');
+        const token  = field(form, 'token');
+
+        void act(async () => {
+            tokenSaid = { text: (await api.poi.pushToken(url, token)).message, failed: false };
+            form.reset();
+        }, said => tokenSaid = said);
+
+    }
+
+    function takeBackToken(server: string): void {
+
+        if (!window.confirm(`Show no token at '${server}' any longer?\n\nWhere that hub names this one among the peers whose pushed commits it takes, it takes none of them from then on; the connections there are opened anew.`))
+            return;
+
+        void act(async () => {
+            tokenSaid = { text: (await api.poi.pushToken(server, null)).message, failed: false };
+        }, said => tokenSaid = said);
 
     }
 
@@ -267,6 +294,68 @@ export function mountHubKeys(content: HTMLElement): Mounted {
 
     }
 
+    function tokensCard(): TemplateResult | typeof nothing {
+
+        if (!mayEdit)
+            return nothing;
+
+        return html`
+            <section class="card wide poi-push-tokens">
+
+                <h2><i class="fa-solid fa-key"></i> Tokens shown at other hubs</h2>
+
+                <p class="hint">
+                    Where several hold the keys of the operator of a roaming network, their hubs push what they commit
+                    to each other. A hub naming the peers whose pushed commits it takes ("pushesFrom" in its "poi"
+                    section) takes them only from a hub showing the token of its peer there: the token that hub made for
+                    this one, set here per server. Kept beside the copies for nobody but this hub, sent only over TLS or
+                    to this machine, and never shown again.
+                </p>
+
+                ${tokens === null
+                    ? html`<div class="hint" id="push-tokens-unknown">Where this hub shows a token could not be asked.</div>`
+                    : tokens.length === 0
+                          ? html`<div class="hint" id="push-tokens-none">This hub shows a token at no other hub.</div>`
+                          : html`
+                              <div class="table-scroll">
+                                  <table class="table poi-table" id="push-tokens-table">
+                                      <thead><tr><th>Server</th><th></th></tr></thead>
+                                      <tbody>
+                                          ${repeat(tokens, server => server, server => html`
+                                              <tr data-server=${server}>
+                                                  <td><code class="path">${server}</code> <span class="badge ok">token set</span></td>
+                                                  <td><button type="button" class="btn small danger" ?disabled=${busy}
+                                                              @click=${() => takeBackToken(server)}>Take it back</button></td>
+                                              </tr>`)}
+                                      </tbody>
+                                  </table>
+                              </div>`}
+
+                <form id="push-token-form" class="form-stack"
+                      @submit=${(event: SubmitEvent) => { event.preventDefault(); setToken(event.currentTarget as HTMLFormElement); }}>
+
+                    <label>Server
+                        <input type="url" name="url" required placeholder="https://hub-a.example/poi" autocomplete="off" />
+                        <span class="hint">Its POI API, or a roaming network there: the token holds for every one of that server.</span>
+                    </label>
+
+                    <label>Token
+                        <input type="password" name="token" required autocomplete="off" spellcheck="false" />
+                        <span class="hint">The token of the peer the other hub made for this one, as its administrator hands it out.</span>
+                    </label>
+
+                    <div class="form-actions">
+                        <button type="submit" class="btn primary" ?disabled=${busy}>Show this token there</button>
+                    </div>
+
+                </form>
+
+                ${saidView('push-token-said', tokenSaid)}
+
+            </section>`;
+
+    }
+
     /** Where a change of the operator waits, or was refused: each roaming network leading to its page. */
     function whereView(id: string, heading: string, where: Record<string, string> | undefined): TemplateResult | typeof nothing {
 
@@ -366,16 +455,17 @@ export function mountHubKeys(content: HTMLElement): Mounted {
 
     function draw(): void {
         if (!released)
-            render(content, html`${followedCard()}${operatorCard()}`);
+            render(content, html`${followedCard()}${tokensCard()}${operatorCard()}`);
     }
 
     async function load(): Promise<void> {
 
         // Each on its own: what is followed is shown although the operator could not be asked, and the other way round.
-        const [ nowFollowed, nowOperator, nowWaiting ] = await Promise.all([
+        const [ nowFollowed, nowOperator, nowWaiting, nowTokens ] = await Promise.all([
             api.poi.followed.get().then(answer => answer.followed, () => null),
             mayEdit ? api.poi.operator.get().catch(() => null) : Promise.resolve(null),
-            api.poi.waiting().catch(() => ({}))
+            api.poi.waiting().catch(() => ({})),
+            mayEdit ? api.poi.pushTokens().catch(() => null) : Promise.resolve(null)
         ]);
 
         if (released)
@@ -384,6 +474,7 @@ export function mountHubKeys(content: HTMLElement): Mounted {
         followed  = nowFollowed;
         waiting   = nowWaiting;
         operator  = nowOperator ?? operator;
+        tokens    = nowTokens;
 
         draw();
 
