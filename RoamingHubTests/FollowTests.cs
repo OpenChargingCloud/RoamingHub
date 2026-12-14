@@ -1316,6 +1316,136 @@ namespace cloud.charging.open.RoamingHub.Tests
 
         #endregion
 
+        #region AllSignsNoPushedBranchThatLeadsByItsRevisionAlone()
+
+        /// <summary>
+        /// "signCommits": "all" signs by itself only while the head leads by the quorum of the operator (POI3-ISSUES.md,
+        /// task "commit pushes between hubs"): a conflicting branch pushed into the copy of the other holder's hub,
+        /// forked before a commit only the hub making the roaming network signed so far, is as backed as that commit
+        /// and becomes the head there by its revision alone. That hub leaves it unsigned, and signs it when told to.
+        /// </summary>
+        [Test]
+        public async Task AllSignsNoPushedBranchThatLeadsByItsRevisionAlone()
+        {
+
+            var id           = RoamingNetwork_Id.Parse("QA");
+
+            Assert.That(RoamingHub.CreateRoamingNetwork(id).Success,  Is.True);
+
+            var qa           = HistoryOf(RoamingHub, "QA");
+
+            // DE*QAC, whose change sets the test signs.
+            var signingKey   = POITests.NewKey(org.GraphDefined.Vanaheimr.Illias.COSECurve.P256);
+            var identityKey  = POITests.NewKey(org.GraphDefined.Vanaheimr.Illias.COSECurve.P521);
+            var signing      = POIPublicKey.From(signingKey);
+            var identity     = POIPublicKey.From(identityKey);
+            var asked        = RoamingHub.AddParty(id,
+                                                   nameof(ChargingStationOperator),
+                                                   new JObject(new JProperty("@id",           "DE*QAC"),
+                                                               new JProperty("signingKeys",   new JArray(signing. ToJSON())),
+                                                               new JProperty("identityKeys",  new JArray(identity.ToJSON()))));
+
+            Assert.That(asked.Status,  Is.EqualTo(RoamingNetworkPartyStatus.Pending), asked.Message);
+            Assert.That(qa.AddPendingSignatures(asked.ChangeSet!.Id,
+                                                [ asked.ChangeSet.Sign(identityKey, identity.Id, org.GraphDefined.Vanaheimr.Illias.COSEAlgorithm.ES512).Signatures[^1] ]).IsCommitted,
+                        Is.True);
+
+            RoamingNetworkChangeSet DataSource(RoamingNetworkHistory History, String? Old, String New)
+            {
+                var network = History.Head.RoamingNetwork;
+                return network.CreateChangeSet([ RoamingNetworkChange.UpdateProperty(network.GetChargingStationOperatorById(ChargingStationOperator_Id.Parse("DE*QAC"))!,
+                                                                                      "dataSource",
+                                                                                      Old is null ? null : JValue.CreateString(Old),
+                                                                                      JValue.CreateString(New)) ],
+                                               CreatedAt: org.GraphDefined.Vanaheimr.Illias.Timestamp.Now).
+                              Sign(signingKey, signing.Id, org.GraphDefined.Vanaheimr.Illias.COSEAlgorithm.ES256);
+            }
+
+            // The other holder's hub, signing all commits by itself. It looks only when the test says so, and the test
+            // waits for each look: none runs late, signing what the test does not expect yet.
+            var second       = await AnotherHub(WhenTold: false,
+                                                POI: new JObject(new JProperty("follow", new JArray(new JObject(
+                                                                     new JProperty("trustAnchor",  TrustAnchorOf(RoamingHub, "QA")),
+                                                                     new JProperty("hold",         true),
+                                                                     new JProperty("signCommits",  "all"))))));
+            var beta         = second.NetworkOperator.Holder!;
+
+            async Task<Boolean> UntilLooked(Func<Boolean> Condition)
+            {
+                for (var tries = 0; tries < 150; tries++)
+                {
+                    if (Condition())
+                        return true;
+                    await second.AdvanceShareholders();
+                    await Task.Delay(100);
+                }
+                return Condition();
+            }
+
+            Assert.That(await UntilLooked(() => RoamingHub.ShareholdersOf(id)?["changes"] is JArray changes &&
+                                                changes.Any(change => change["holder"]?.Value<String>() == beta)),
+                        Is.True, "the hub did not ask to hold the keys as its configuration says");
+
+            var admitted     = await RoamingHub.AdmitShareholder(id, beta);
+
+            Assert.That(admitted.Success,                                                  Is.True, admitted.Message);
+            Assert.That(await UntilLooked(() => HoldersOf(RoamingHub, "QA").Length == 2),  Is.True, "the hub admitted did not prove its key");
+
+            await CaughtUp("QA", second);
+
+            var copy         = HistoryOf(second, "QA");
+
+            Boolean SignedBySecond(RoamingNetworkCommit Commit)
+                => RoamingHub.OperatorSignersOf(Commit, qa.Head.RoamingNetwork).Contains(beta);
+
+            // Up to here it signed everything.
+            Assert.That(await UntilLooked(() => copy.Head.Commit.Id == qa.Head.Commit.Id && SignedBySecond(copy.Head.Commit)),  Is.True, "it did not sign the head before the fork");
+
+            var forkedFrom   = copy.Head;
+
+            Assert.That(RoamingNetworkHistory.TryFromSnapshot(forkedFrom.RoamingNetwork, forkedFrom.Commit, out var pushing, out var snapshotError),  Is.True, snapshotError);
+
+            // A commit where the roaming network is made, signed there alone so far.
+            var here         = qa.Commit(DataSource(qa, null, "https://here.example/1"));
+
+            Assert.That(here.IsCommitted,  Is.True, here.ErrorResponse);
+
+            await CaughtUp("QA", second);
+
+            // A conflicting branch of two commits, pushed into the copy of the other holder's hub.
+            var pushed1      = pushing!.Commit(DataSource(pushing, null,                       "https://pushed.example/1"));
+            var pushed2      = pushing. Commit(DataSource(pushing, "https://pushed.example/1", "https://pushed.example/2"));
+
+            Assert.That(pushed1.IsCommitted && pushed2.IsCommitted,  Is.True, pushed1.ErrorResponse ?? pushed2.ErrorResponse);
+            Assert.That(copy.TryAppend([ pushed1.Commit!, pushed2.Commit! ], out var appended, out var appendError),  Is.True, appendError);
+
+            var pushedTip    = pushed2.Commit!.Id;
+            var headThere    = copy.Head.Commit.Id;
+            var looked       = await second.AdvanceShareholders();
+
+            Assert.That(copy.TryGetCommit(pushedTip, out var pushedAfterLook),  Is.True);
+            Assert.That(copy.TryGetCommit(here.Commit!.Id, out var hereAfterLook),  Is.True);
+
+            var signedByItself = SignedBySecond(pushedAfterLook!);
+
+            // Told to, it signs it.
+            var told         = await second.SignCommitAsHolder(id);
+
+            Assert.Multiple(() => {
+
+                Assert.That(appended,                                                                          Is.EqualTo(2));
+                Assert.That(headThere,                                                                         Is.EqualTo(pushedTip), "the pushed branch is not the head there");
+                Assert.That(copy.QuorumAnchoredRevision(pushedTip),                                            Is.EqualTo(copy.QuorumAnchoredRevision(here.Commit!.Id)));
+                Assert.That(signedByItself,                                                                    Is.False, String.Join(" ", looked));
+                Assert.That(SignedBySecond(hereAfterLook!),                                                    Is.False, "nor the commit made where the roaming network is made: it is no longer the head");
+                Assert.That(told.Status,                                                                       Is.EqualTo(RoamingNetworkCommitSigningStatus.Signed), told.Message);
+
+            });
+
+        }
+
+        #endregion
+
         #region AWithdrawalIsKeptOverARestart()
 
         /// <summary>

@@ -992,6 +992,10 @@ nothing is said; `"none"`, only when somebody says `sign`; `"all"`, every
 commit it took into its copy, back to the last one it signed or approved - its
 signature says that the history took the commit rightly, which the hub
 verified, not that whoever runs it agrees. Every head is attested by it then.
+`"all"` holds only while the head leads by the quorum of the operator: where
+another tip equals it in its quorum rank, e.g. a conflicting branch pushed by
+another server that leads by its revision alone, the hub signs what it
+approved and leaves the rest until somebody says `sign`, which its log says.
 `alsoAt` names further copies of that roaming network at other hubs,
 `[ "https://hub-c.example/poi/RNs/QA" ]`: the hub is connected with them as
 well while it holds a key of its operator, beside those the roaming network

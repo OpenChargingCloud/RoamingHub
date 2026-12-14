@@ -771,7 +771,11 @@ namespace cloud.charging.open.RoamingHub
         /// phase 6.4): those whose change set this hub signed, as it approved what they change, unless it says
         /// otherwise; none; or all of them back to the last one this hub signed or approved, as it verified each to
         /// take it. A merge says nothing its two commits do not, so it is signed where both of them are signed here
-        /// (phase 7.1), the older ones first. What is not signed here is signed when somebody says so.
+        /// (phase 7.1), the older ones first. What is not signed here is signed when somebody says so. All of them only
+        /// while the head leads by the quorum of the operator, not by its revision alone: a conflicting branch pushed
+        /// by another server that leads by its revision alone would be backed by the signatures of the holders and lead
+        /// for good (POI3-ISSUES.md, task "commit pushes between hubs"); while another tip equals the head in its
+        /// quorum rank, this hub signs what it approved, and the rest when somebody says so.
         /// </summary>
         /// <param name="RoamingNetworkId">A roaming network this hub makes or follows.</param>
         /// <param name="History">Its history here.</param>
@@ -789,6 +793,8 @@ namespace cloud.charging.open.RoamingHub
 
             if (NetworkOperator.CommitSignerIn(head.RoamingNetwork) is not RoamingNetworkCommitSigner signer)
                 return signed;
+
+            var signsAll = which == Configuration.POISignCommits.All && LeadsByQuorum(History);
 
             var mine = new HashSet<String>(StringComparer.Ordinal) {
                            NetworkOperator.IdentityKey.Id,
@@ -843,6 +849,8 @@ namespace cloud.charging.open.RoamingHub
 
             #endregion
 
+            var heldBack = 0;
+
             // The older ones first: a merge is signed once both its commits are.
             foreach (var lacked in lacking.OrderBy(commit => commit.Revision))
             {
@@ -855,8 +863,18 @@ namespace cloud.charging.open.RoamingHub
                                       commit.ParentIds.All(parentId => History.TryGetCommit(parentId, out var parent) && IsSigned(parent))
                                    : IsApproved(commit);
 
-                if (!approved && which != Configuration.POISignCommits.All)
+                if (!approved && !signsAll)
+                {
+
+                    if (which == Configuration.POISignCommits.All && heldBack++ == 0)
+                        Log.Notice($"The commit '{commit.Id}' of the roaming network '{RoamingNetworkId}' and those after it are not signed by this hub by itself, " +
+                                   $"although the configuration says \"all\": another tip equals the head '{head.Commit.Id}' in its quorum rank, " +
+                                   "so that it leads by its revision alone. Sign it when you know it is the one.",
+                                   "poi", "follow", "security", "config");
+
                     continue;
+
+                }
 
                 var signing = await SignCommitAsHolder(RoamingNetworkId, commit.Id);
 
@@ -875,6 +893,33 @@ namespace cloud.charging.open.RoamingHub
             }
 
             return signed;
+
+        }
+
+        #endregion
+
+
+        #region (private) LeadsByQuorum(History)
+
+        /// <summary>
+        /// Whether the head of the given history leads by the quorum of the operator of its roaming network: it is the only
+        /// tip, or its quorum-anchored revision is higher than the one of every other tip (SPECIFICATION.md of WWCP POI,
+        /// section 5.3). Where another tip equals it, its revision alone made it the head.
+        /// </summary>
+        private Boolean LeadsByQuorum(RoamingNetworkHistory History)
+        {
+
+            var tips = History.Tips;
+
+            if (tips.Count <= 1)
+                return true;
+
+            var now       = TimeProvider.GetUtcNow();
+            var headId    = History.Head.Commit.Id;
+            var headRank  = History.QuorumAnchoredRevision(headId, now) ?? -1L;
+
+            return tips.Where(tip => tip.Commit.Id != headId).
+                        All  (tip => (History.QuorumAnchoredRevision(tip.Commit.Id, now) ?? -1L) < headRank);
 
         }
 

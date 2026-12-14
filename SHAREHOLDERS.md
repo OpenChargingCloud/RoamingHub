@@ -500,6 +500,10 @@ and `"approved"` where nothing is said, also of a roaming network followed that 
   and taken in the same look is left out by that; `sign <commit>` signs it.
 - **Signed, so attested**: with `"all"` every head is signed by this hub, and so attested by it every five
   minutes, without anybody saying so. With `"none"` no head is, until somebody says `sign`.
+- **`"all"` only while the head leads by the quorum** (2026-12-14, POI3-ISSUES.md, task "commit pushes between
+  hubs"): where another tip equals the head in its quorum rank, its revision alone made it the head, e.g. a
+  conflicting branch pushed by another server. Signed by the holders, such a branch would be backed by the quorum
+  and lead for good, so the hub signs only what it approved then, and the log says why; `sign` signs the rest.
 - **Told to, a hub signs whatever it is**, with `roamingNetworks <id> sign [<commit>]` and on the page, whatever
   `signCommits` says.
 - **Not for a roaming network made here**, deviating from the design: the hub where it is made signs every
