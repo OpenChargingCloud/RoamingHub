@@ -32,6 +32,7 @@ using cloud.charging.open.protocols.WWCP.Node.TestKit;
 // Those of POI 3, not those of WWCP_Core the OCPI side knows.
 using RoamingNetwork           = cloud.charging.open.protocols.WWCP.POI.RoamingNetwork;
 using ChargingStationOperator  = cloud.charging.open.protocols.WWCP.POI.ChargingStationOperator;
+using org.GraphDefined.Vanaheimr.COSE;
 
 #endregion
 

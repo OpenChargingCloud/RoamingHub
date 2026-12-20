@@ -30,6 +30,7 @@ using cloud.charging.open.protocols.WWCP;
 using cloud.charging.open.protocols.WWCP.POI;
 using cloud.charging.open.protocols.WWCP.Node.TestKit;
 using cloud.charging.open.RoamingHub.Configuration;
+using org.GraphDefined.Vanaheimr.COSE;
 
 #endregion
 

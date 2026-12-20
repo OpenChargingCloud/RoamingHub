@@ -34,6 +34,7 @@ using cloud.charging.open.protocols.WWCP.Node.TestKit;
 using cloud.charging.open.RoamingHub.Configuration;
 
 using ChargingStationOperator  = cloud.charging.open.protocols.WWCP.POI.ChargingStationOperator;
+using org.GraphDefined.Vanaheimr.COSE;
 
 #endregion
 

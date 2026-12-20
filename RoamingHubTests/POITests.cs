@@ -45,6 +45,8 @@ using EVSE                     = cloud.charging.open.protocols.WWCP.POI.EVSE;
 using POIEnergyMeter           = cloud.charging.open.protocols.WWCP.POI.EnergyMeter;
 using ChargingStationModel     = cloud.charging.open.protocols.WWCP.POI.ChargingStationModel;
 using EnergyMeterModel         = cloud.charging.open.protocols.WWCP.POI.EnergyMeterModel;
+using org.GraphDefined.Vanaheimr.COSE;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 
 #endregion
 

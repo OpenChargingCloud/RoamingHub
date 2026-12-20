@@ -33,6 +33,7 @@ using cloud.charging.open.protocols.WWCP.Node.TestKit;
 using RoamingNetwork              = cloud.charging.open.protocols.WWCP.POI.RoamingNetwork;
 using ChargingStationOperator     = cloud.charging.open.protocols.WWCP.POI.ChargingStationOperator;
 using ChargingStationOperator_Id  = cloud.charging.open.protocols.WWCP.POI.ChargingStationOperator_Id;
+using org.GraphDefined.Vanaheimr.COSE;
 
 #endregion
 
@@ -1335,8 +1336,8 @@ namespace cloud.charging.open.RoamingHub.Tests
             var qa           = HistoryOf(RoamingHub, "QA");
 
             // DE*QAC, whose change sets the test signs.
-            var signingKey   = POITests.NewKey(org.GraphDefined.Vanaheimr.Illias.COSECurve.P256);
-            var identityKey  = POITests.NewKey(org.GraphDefined.Vanaheimr.Illias.COSECurve.P521);
+            var signingKey   = POITests.NewKey(org.GraphDefined.Vanaheimr.COSE.COSECurve.P256);
+            var identityKey  = POITests.NewKey(org.GraphDefined.Vanaheimr.COSE.COSECurve.P521);
             var signing      = POIPublicKey.From(signingKey);
             var identity     = POIPublicKey.From(identityKey);
             var asked        = RoamingHub.AddParty(id,
@@ -1347,7 +1348,7 @@ namespace cloud.charging.open.RoamingHub.Tests
 
             Assert.That(asked.Status,  Is.EqualTo(RoamingNetworkPartyStatus.Pending), asked.Message);
             Assert.That(qa.AddPendingSignatures(asked.ChangeSet!.Id,
-                                                [ asked.ChangeSet.Sign(identityKey, identity.Id, org.GraphDefined.Vanaheimr.Illias.COSEAlgorithm.ES512).Signatures[^1] ]).IsCommitted,
+                                                [ asked.ChangeSet.Sign(identityKey, identity.Id, org.GraphDefined.Vanaheimr.COSE.COSEAlgorithm.ES512).Signatures[^1] ]).IsCommitted,
                         Is.True);
 
             RoamingNetworkChangeSet DataSource(RoamingNetworkHistory History, String? Old, String New)
@@ -1358,7 +1359,7 @@ namespace cloud.charging.open.RoamingHub.Tests
                                                                                       Old is null ? null : JValue.CreateString(Old),
                                                                                       JValue.CreateString(New)) ],
                                                CreatedAt: org.GraphDefined.Vanaheimr.Illias.Timestamp.Now).
-                              Sign(signingKey, signing.Id, org.GraphDefined.Vanaheimr.Illias.COSEAlgorithm.ES256);
+                              Sign(signingKey, signing.Id, org.GraphDefined.Vanaheimr.COSE.COSEAlgorithm.ES256);
             }
 
             // The other holder's hub, signing all commits by itself. It looks only when the test says so, and the test
@@ -1467,8 +1468,8 @@ namespace cloud.charging.open.RoamingHub.Tests
             var adding     = maker.AddParty(id,
                                             nameof(ChargingStationOperator),
                                             new JObject(new JProperty("@id",           "DE*QAK"),
-                                                        new JProperty("signingKeys",   new JArray(POIPublicKey.From(POITests.NewKey(org.GraphDefined.Vanaheimr.Illias.COSECurve.P256)).ToJSON())),
-                                                        new JProperty("identityKeys",  new JArray(POIPublicKey.From(POITests.NewKey(org.GraphDefined.Vanaheimr.Illias.COSECurve.P521)).ToJSON()))));
+                                                        new JProperty("signingKeys",   new JArray(POIPublicKey.From(POITests.NewKey(org.GraphDefined.Vanaheimr.COSE.COSECurve.P256)).ToJSON())),
+                                                        new JProperty("identityKeys",  new JArray(POIPublicKey.From(POITests.NewKey(org.GraphDefined.Vanaheimr.COSE.COSECurve.P521)).ToJSON()))));
 
             Assert.That(adding.Status,  Is.EqualTo(RoamingNetworkPartyStatus.Pending), adding.Message);
 

@@ -31,6 +31,7 @@ using Org.BouncyCastle.Security;
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.protocols.WWCP.POI;
+using org.GraphDefined.Vanaheimr.COSE;
 
 #endregion
 

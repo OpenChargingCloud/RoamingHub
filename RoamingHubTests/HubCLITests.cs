@@ -31,6 +31,7 @@ using cloud.charging.open.protocols.WWCP.Node.CommandLine;
 using cloud.charging.open.RoamingHub.CommandLine;
 
 using RoamingNetwork = cloud.charging.open.protocols.WWCP.POI.RoamingNetwork;
+using org.GraphDefined.Vanaheimr.COSE;
 
 #endregion
 

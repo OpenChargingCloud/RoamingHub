@@ -42,6 +42,7 @@ using ChargingStationOperator  = cloud.charging.open.protocols.WWCP.POI.Charging
 using ChargingPool             = cloud.charging.open.protocols.WWCP.POI.ChargingPool;
 using ChargingStation          = cloud.charging.open.protocols.WWCP.POI.ChargingStation;
 using EVSE                     = cloud.charging.open.protocols.WWCP.POI.EVSE;
+using org.GraphDefined.Vanaheimr.COSE;
 
 #endregion
 
