@@ -319,6 +319,63 @@ namespace cloud.charging.open.RoamingHub.Tests
 
         #endregion
 
+        #region ACalibrationLaboratoryIsAccreditedAtTheConsole()
+
+        /// <summary>
+        /// The accreditations of a calibration laboratory are stated at the console by this hub as the roaming network
+        /// operator: listed, one stated, replaced, ended now and removed, the accreditation named without case.
+        /// </summary>
+        [Test]
+        public async Task ACalibrationLaboratoryIsAccreditedAtTheConsole()
+        {
+
+            await Run("roamingNetworks add QA");
+
+            var added        = POITests.AddedParty(RoamingHub, "QA", nameof(CalibrationLaboratory), "EM-LAB");
+
+            var none         = await Run("roamingNetworks QA accreditations EM-LAB");
+            var stated       = await Run("roamingNetworks QA accredit EM-LAB DAkkS D-K-12345-01-00 EnergyMeter,ChargingStation 2025-03-01 2030-02-28 scopeURL https://www.dakks.de/em-lab scope Electrical energy meters");
+            var listed       = await Run("roamingNetworks QA accreditations em-lab");
+            var replaced     = await Run("roamingNetworks QA accredit EM-LAB dakks d-k-12345-01-00 EnergyMeter 2025-03-01 2031-02-28");
+            var replacedList = await Run("roamingNetworks QA accreditations EM-LAB");
+            var badDate      = await Run("roamingNetworks QA accredit EM-LAB DAkkS D-K-2 EnergyMeter 1.3.2025 2030-02-28");
+            var badItem      = await Run("roamingNetworks QA accredit EM-LAB DAkkS D-K-2 Toaster 2025-03-01 2030-02-28");
+            var noLab        = await Run("roamingNetworks QA accredit NOBODY DAkkS D-K-2 EnergyMeter 2025-03-01 2030-02-28");
+            var ended        = await Run("roamingNetworks QA unaccredit EM-LAB DAkkS D-K-12345-01-00 end");
+            var endedList    = await Run("roamingNetworks QA accreditations EM-LAB");
+            var endedAgain   = await Run("roamingNetworks QA unaccredit EM-LAB DAkkS D-K-12345-01-00 end");
+            var removed      = await Run("roamingNetworks QA unaccredit EM-LAB DAkkS D-K-12345-01-00");
+            var removedList  = await Run("roamingNetworks QA accreditations EM-LAB");
+            var notHeld      = await Run("roamingNetworks QA unaccredit EM-LAB DAkkS D-K-12345-01-00");
+
+            Assert.Multiple(() => {
+
+                Assert.That(added.Status,             Is.EqualTo(RoamingNetworkPartyStatus.Added), added.Message);
+                Assert.That(none.Single(),            Does.StartWith("The calibration laboratory 'EM-LAB' has no accreditations: 'roamingNetworks QA accredit EM-LAB "));
+                Assert.That(stated.Single(),          Does.Contain("has one accreditation now"));
+                Assert.That(listed[0],                Is.EqualTo("The calibration laboratory 'EM-LAB' is accredited:"));
+                Assert.That(listed[1],                Does.StartWith("  DAkkS D-K-12345-01-00  ISO/IEC 17025:2017  ChargingStation,EnergyMeter  2025-03-01T00:00:00").
+                                                      And.Contain(" to 2030-02-28T23:59:59").
+                                                      And.EndWith("  valid  Electrical energy meters  https://www.dakks.de/em-lab"));
+                Assert.That(replaced.Single(),        Does.Contain("has one accreditation now"));
+                Assert.That(replacedList,             Has.Length.EqualTo(2));
+                Assert.That(replacedList[1],          Does.StartWith("  dakks d-k-12345-01-00  ").And.Contain(" to 2031-02-28T23:59:59"));
+                Assert.That(badDate.Single(),         Does.StartWith("The accreditation can not be valid from '1.3.2025'"));
+                Assert.That(badItem.Single(),         Does.StartWith("Nothing was changed: "));
+                Assert.That(noLab.Single(),           Is.EqualTo("The roaming network 'QA' has no calibration laboratory 'NOBODY'."));
+                Assert.That(ended.Single(),           Does.Contain("has one accreditation now"));
+                Assert.That(endedList[1],             Does.EndWith("  ended"));
+                Assert.That(endedAgain.Single(),      Does.StartWith("The accreditation 'd-k-12345-01-00' of 'dakks' ended at "));
+                Assert.That(removed.Single(),         Does.Contain("has no accreditations now"));
+                Assert.That(removedList.Single(),     Does.StartWith("The calibration laboratory 'EM-LAB' has no accreditations"));
+                Assert.That(notHeld.Single(),         Is.EqualTo("The calibration laboratory 'EM-LAB' has no accreditation 'D-K-12345-01-00' of 'DAkkS'."));
+
+            });
+
+        }
+
+        #endregion
+
         #region APartyIsOneOfTheKnownKinds()
 
         [Test]

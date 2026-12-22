@@ -644,10 +644,10 @@ operates is signed by its signing key, in the role `roamingNetworkOperator`.
 
 The hub adds the parties of a roaming network it operates - charging station
 operators, e-mobility providers, grid operators, parking operators, charging
-station and energy meter manufacturers, transparency software manufacturers and
-conformity assessment bodies - with a
+station and energy meter manufacturers, transparency software manufacturers,
+conformity assessment bodies and calibration laboratories - with a
 change set it signs: `AddParty(roamingNetworkId, entityType, json)` in C#,
-`POST /api/v1/poi/RNs/{id}/CSOs` (or `EMPs`, `GOs`, `POs`, `CSMs`, `EMMs`, `TSMs`, `CABs`) with the party as
+`POST /api/v1/poi/RNs/{id}/CSOs` (or `EMPs`, `GOs`, `POs`, `CSMs`, `EMMs`, `TSMs`, `CABs`, `CLs`) with the party as
 POI writes it - the path the POI API lists it at, `/poi/RNs/{id}/CSOs`, below
 `/api/v1` - `{"@id", "name"?, …, "signingKeys", "identityKeys"}`, the second
 form below the list, or `roamingNetworks <id> add chargingStationOperator
@@ -694,6 +694,33 @@ so: the hub gives it `"statedBy": "roamingNetworkOperator"`. The POI
 API lists them at `/poi/RNs/{id}/TSMs` and `/poi/RNs/{id}/CABs`, their releases
 and certificates below them, `…/TSMs/{id}/TSs` and `…/CABs/{id}/TSCs`; the web
 interface has a section for each.
+
+A calibration laboratory calibrates single charging stations and energy meters
+and signs their calibration certificates, PTB XML-DCCs, itself; it comes with
+its keys, and `homepage <url>` at the command line, as a manufacturer. What it
+is accredited for is the roaming network operator's to state, which vets it
+against the register of the accreditation body (SPECIFICATION.md of WWCP POI,
+4.1): `SetAccreditations(roamingNetworkId, laboratoryId, json)` in C#, or
+`PUT /api/v1/poi/RNs/{id}/CLs/{laboratoryId}/accreditations` with all of them,
+as POI writes them, `[{"accreditationBody", "number", "standard", "itemTypes",
+"validFrom", "validUntil", "scope"?, "scopeURL"?}, …]`, `[]` removing them. 201
+with the commit; 202 with the change set where the roaming network takes more
+holders of the keys of its operator, as for a party; 400 where one is invalid
+or there twice, 404 where there is no such network or laboratory, 409 where it
+has these already or another laboratory holds one of the same accreditation
+body and number, compared without case; `poi:edit`. At the command line:
+
+    roamingNetworks <id> accreditations <laboratoryId>
+    roamingNetworks <id> accredit <laboratoryId> <body> <number> <item types> <from> <until> [scopeURL <url>] [scope <text>]
+    roamingNetworks <id> unaccredit <laboratoryId> <body> <number> [end]
+
+The item types are `ChargingStation`, `EnergyMeter` or both, separated by a
+comma; a time is ISO 8601, a date alone from its beginning or until its end in
+UTC; one of the same accreditation body and number is replaced. `end` ends one
+now, which keeps the certificates signed while it held valid; without it, it is
+removed, given by mistake. The web interface shows them on the page of the
+laboratory, and lets whoever may edit the points of interest state, end and
+remove them. The POI API lists the laboratories at `/poi/RNs/{id}/CLs`.
 
 A key of the operator is replaced by a new one in every roaming network it
 operates (`RoamingHub.RoamingNetworkOperator.Changes.cs`,

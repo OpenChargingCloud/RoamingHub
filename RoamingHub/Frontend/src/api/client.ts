@@ -312,7 +312,7 @@ export interface RoamingNetworkMade {
 }
 
 /** The parties of a roaming network the hub adds: the segment the POI API lists them at, which is the last one of where a party is added. */
-export type PartySegment = 'CSOs' | 'EMPs' | 'GOs' | 'POs' | 'CSMs' | 'EMMs' | 'TSMs' | 'CABs';
+export type PartySegment = 'CSOs' | 'EMPs' | 'GOs' | 'POs' | 'CSMs' | 'EMMs' | 'TSMs' | 'CABs' | 'CLs';
 
 /** A party to be added: what names it, and its public keys. A grid operator or a conformity assessment body not taking part comes without keys. */
 export interface PartySpec {
@@ -334,6 +334,22 @@ export interface PartyAdded {
     missing?:      string[];
 }
 
+
+/**
+ * An accreditation of a calibration laboratory, as POI writes it: by which accreditation body, under which number, after
+ * which standard, for which types of items, from when until when. The roaming network operator states them.
+ */
+export interface Accreditation {
+    accreditationBody:  string;
+    number:             string;
+    standard:           string;
+    /** In their ordinal order: ChargingStation, EnergyMeter. */
+    itemTypes:          string[];
+    scope?:             Record<string, string>;
+    scopeURL?:          string;
+    validFrom:          string;
+    validUntil:         string;
+}
 
 /** A public key as POI writes it embedded: its identification is its thumbprint. */
 export interface NetworkKey {
@@ -588,6 +604,10 @@ export const api = {
 
         addParty:  (roamingNetworkId: string, segment: PartySegment, spec: PartySpec) =>
                        request<PartyAdded>('POST', `/poi/RNs/${encodeURIComponent(roamingNetworkId)}/${segment}`, spec),
+
+        /** The accreditations of a calibration laboratory, all of them, stated by this hub as the roaming network operator. */
+        setAccreditations: (roamingNetworkId: string, laboratoryId: string, accreditations: Accreditation[]) =>
+                       request<PartyAdded>('PUT', `/poi/RNs/${encodeURIComponent(roamingNetworkId)}/CLs/${encodeURIComponent(laboratoryId)}/accreditations`, accreditations),
 
         /** The roaming network operator this hub is: its keys replaced, itself renamed, the holder of its keys named. */
         operator: {

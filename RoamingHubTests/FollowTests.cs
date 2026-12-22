@@ -1707,6 +1707,66 @@ namespace cloud.charging.open.RoamingHub.Tests
 
         #endregion
 
+        #region UnderAQuorumAccreditationsWaitForTheOthers()
+
+        /// <summary>
+        /// The accreditations of a calibration laboratory are the roaming network operator's: where two decide, those the
+        /// hub states wait for the second holder, as a party added does, and change once it approved them.
+        /// </summary>
+        [Test]
+        public async Task UnderAQuorumAccreditationsWaitForTheOthers()
+        {
+
+            var id         = RoamingNetwork_Id.Parse("QA");
+
+            Assert.That(RoamingHub.CreateRoamingNetwork(id).Success,  Is.True);
+
+            // Added while this hub decides alone.
+            var laboratory = POITests.AddedParty(RoamingHub, "QA", nameof(CalibrationLaboratory), "EM-LAB");
+
+            var second     = await Followed("QA");
+            var beta       = second.NetworkOperator.Holder!;
+            var qa         = HistoryOf(RoamingHub, "QA");
+
+            Assert.That((await second.    JoinRoamingNetworkOperator(id)).Status,  Is.EqualTo(ShareholderChangeStatus.Waiting));
+            Assert.That((await RoamingHub.AdmitShareholder(id, beta)).Status,      Is.EqualTo(ShareholderChangeStatus.Waiting));
+            Assert.That((await second.    JoinRoamingNetworkOperator(id)).Status,  Is.EqualTo(ShareholderChangeStatus.Committed));
+
+            await CaughtUp("QA", second);
+
+            Int32 AccreditationsOf(RoamingHub Hub)
+                => HistoryOf(Hub, "QA").Head.RoamingNetwork.TryGetCalibrationLaboratoryById(CalibrationLaboratory_Id.Parse("EM-LAB"), out var lab)
+                       ? lab.Accreditations.Length
+                       : -1;
+
+            var stated     = RoamingHub.SetAccreditations(id, "EM-LAB", new JArray(new JObject(new JProperty("accreditationBody",  "DAkkS"),
+                                                                                                 new JProperty("number",             "D-K-12345-01-00"),
+                                                                                                 new JProperty("standard",           "ISO/IEC 17025:2017"),
+                                                                                                 new JProperty("itemTypes",          new JArray("EnergyMeter")),
+                                                                                                 new JProperty("validFrom",          "2025-03-01T00:00:00.000Z"),
+                                                                                                 new JProperty("validUntil",         "2030-02-28T23:59:59.999Z"))));
+
+            var notYet     = AccreditationsOf(RoamingHub);
+            var waiting    = qa.PendingChangeSets.Single().Id;
+            var pushed     = await Until(() => HistoryOf(second, "QA").PendingChangeSets.Any(changeSet => changeSet.Id == waiting));
+            var approved   = await second.ApprovePendingChangeSet(id, waiting);
+            var there      = await Until(() => AccreditationsOf(RoamingHub) == 1);
+
+            await CaughtUp("QA", second);
+
+            Assert.Multiple(() => {
+                Assert.That(laboratory.Status,  Is.EqualTo(RoamingNetworkPartyStatus.Added),           laboratory.Message);
+                Assert.That(stated.Status,      Is.EqualTo(RoamingNetworkPartyStatus.Pending),         stated.Message);
+                Assert.That(notYet,             Is.EqualTo(0),                                         "one of two states no accreditation");
+                Assert.That(pushed,             Is.True,                                               "the change set waiting was not pushed on to the second holder's hub");
+                Assert.That(approved.Status,    Is.EqualTo(ShareholderChangeStatus.Committed),         approved.Message);
+                Assert.That(there,              Is.True,                                               "what the second holder's hub committed did not get to where the roaming network was made");
+            });
+
+        }
+
+        #endregion
+
         #region AHolderRenewsItsSigningKeyAlone()
 
         /// <summary>

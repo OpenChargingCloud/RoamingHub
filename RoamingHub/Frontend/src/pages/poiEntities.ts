@@ -15,6 +15,7 @@ import type { CompactionWait } from '../api/client';
 import { loadPriceStatements, priceStatementsCard, signedPricesCard, type PriceStatement } from './poiPrices';
 import { evTalerCard, evTalerMerchantCardOf, loadEVTaler, type EVTalerAt } from './poiEVTaler';
 import { copyText } from '@node/ui';
+import { accreditationsCard, holdAccreditations } from './poiAccreditations';
 
 /**
  * The single things of the points of interest: a roaming network with what it holds, and every entity below it -
@@ -119,7 +120,7 @@ interface Kind {
     prices?:      boolean;
     /** Whether it shows how charging there is paid with EV Taler: a charging pool, an EVSE. */
     evTaler?:     boolean;
-    /** Its fields drawn as cards of their own, not among its fields: the EV Taler merchant of an operator. */
+    /** Its fields drawn as cards of their own, not among its fields: the EV Taler merchant of an operator, the accreditations of a laboratory. */
     cards?:       string[];
 }
 
@@ -192,6 +193,8 @@ const kinds: Record<string, Kind> = {
               children:   [ listedChildren(transparencySoftwareCertificates) ],
               parameters: { without: transparencySoftwareCertificates.field } },
     TSCs:   { label: transparencySoftwareCertificates.one,  icon: transparencySoftwareCertificates.icon },
+    CLs:    { label: 'Calibration laboratory',         icon: 'fa-flask',
+              cards:      [ 'accreditations' ] },
     POs:    { label: 'Parking operator',               icon: 'fa-square-parking',
               children:   parkingCollections.map(collection => listedChildren(collection)),
               parameters: { without: parkingCollections.map(collection => collection.field).join(',') } },
@@ -236,7 +239,7 @@ const located: Record<string, string> = {
 };
 
 /** What a roaming network holds, each with a list of its own: left out of its page, which counts them. */
-export const networkHolds = [ 'chargingStationManufacturers', 'chargingStationOperators', 'conformityAssessmentBodies', 'eMobilityProviders', 'energyMeterManufacturers', 'gridOperators', 'parkingOperators', 'transparencySoftwareManufacturers' ];
+export const networkHolds = [ 'calibrationLaboratories', 'chargingStationManufacturers', 'chargingStationOperators', 'conformityAssessmentBodies', 'eMobilityProviders', 'energyMeterManufacturers', 'gridOperators', 'parkingOperators', 'transparencySoftwareManufacturers' ];
 
 /** Not drawn as fields: what says how to read the JSON, not what the entity is. */
 const notAField = new Set([ '@context' ]);
@@ -666,6 +669,8 @@ function entityPage(segment: string): Page {
 
                                       ${kind.cards?.includes('evTaler') ? evTalerMerchantCardOf(loaded.entity) : nothing}
 
+                                      ${kind.cards?.includes('accreditations') ? accreditationsCard(loaded.entity, steps[0]!.id, self.id, () => void load()) : nothing}
+
                                       ${evTaler ? evTalerCard(evTaler, steps[1]!.path) : nothing}
 
                                       ${jsonView(loaded)}
@@ -796,9 +801,13 @@ function entityPage(segment: string): Page {
 
             }
 
+            // What is typed into the form of a new accreditation of a laboratory: leaving asks first.
+            const letGo = kind.cards?.includes('accreditations') ? holdAccreditations(root) : () => undefined;
+
             void load();
 
             return () => {
+                letGo();
                 cancelled = true;
                 asking?.abort();
                 offersAsking?.abort();
@@ -1030,6 +1039,7 @@ export const poiEntityPages: Record<string, Page> = {
     [`${network}/TSMs/:tsm/TSs/:id`]:   entityPage('TSs'),
     [`${network}/CABs/:cab`]:        entityPage('CABs'),
     [`${network}/CABs/:cab/TSCs/:id`]:  entityPage('TSCs'),
+    [`${network}/CLs/:cl`]:          entityPage('CLs'),
     ...Object.fromEntries(operatorCollections.map(collection => [ `${operator}/${collection.segment}/:id`, entityPage(collection.segment) ])),
     [parkingOperator]:               entityPage('POs'),
     ...Object.fromEntries(parkingCollections.map(collection => [ `${parkingOperator}/${collection.segment}/:id`, entityPage(collection.segment) ]))

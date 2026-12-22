@@ -47,6 +47,7 @@ export const sections = [
     { segment: 'EMMs',  label: 'Energy meter manufacturers',      icon: 'fa-gauge-high'        },
     { segment: 'TSMs',  label: 'Transparency software manufacturers',  icon: 'fa-laptop-code'  },
     { segment: 'CABs',  label: 'Conformity assessment bodies',    icon: 'fa-stamp'             },
+    { segment: 'CLs',   label: 'Calibration laboratories',        icon: 'fa-flask'             },
     { segment: 'POs',   label: 'Parking operators',               icon: 'fa-square-parking'    }
 ] as const;
 
@@ -532,7 +533,8 @@ export const partyKinds: ReadonlyArray<{ segment: PartySegment; label: string }>
     { segment: 'CSMs',  label: 'Charging station manufacturer' },
     { segment: 'EMMs',  label: 'Energy meter manufacturer'     },
     { segment: 'TSMs',  label: 'Transparency software manufacturer' },
-    { segment: 'CABs',  label: 'Conformity assessment body'         }
+    { segment: 'CABs',  label: 'Conformity assessment body'         },
+    { segment: 'CLs',   label: 'Calibration laboratory'             }
 ];
 
 /** The parties that may come without keys, not taking part (yet): the hub signs in their place. */
@@ -749,6 +751,7 @@ export const poiMeterMakersPage:    Page = summaryPage('EMMs', 'Who makes the en
 export const poiParkingPage:        Page = summaryPage('POs',  'Who runs the parking garages and spaces.');
 export const poiSoftwareMakersPage: Page = summaryPage('TSMs', 'Who makes the transparency software checking the meter values, with its releases.');
 export const poiAssessmentPage:     Page = summaryPage('CABs', 'Who certifies which transparency software checks the meters of which charging stations.');
+export const poiLaboratoriesPage:   Page = summaryPage('CLs',  'Who calibrates single charging stations and energy meters, and what they are accredited for.');
 
 /** What an operator embeds and the API lists below it, e.g. /poi/RNs/rn1/GOs/DE*NET/GCPs: what of each a table shows. */
 export interface EmbeddedCollection {
@@ -993,6 +996,7 @@ export const poiListPages: Record<string, Page> = {
     [`${poiHome}/:rn/POs`]:             poiParkingPage,
     [`${poiHome}/:rn/TSMs`]:            poiSoftwareMakersPage,
     [`${poiHome}/:rn/CABs`]:            poiAssessmentPage,
+    [`${poiHome}/:rn/CLs`]:             poiLaboratoriesPage,
     [`${poiHome}/:rn/CSMs/:csm/models`]:  poiChargingStationModelsPage,
     [`${poiHome}/:rn/EMMs/:emm/models`]:  poiEnergyMeterModelsPage,
     [`${poiHome}/:rn/TSMs/:tsm/TSs`]:   poiReleasesPage,

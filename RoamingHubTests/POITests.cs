@@ -96,11 +96,22 @@ namespace cloud.charging.open.RoamingHub.Tests
         internal static RoamingNetworkPartyAddition AddedParty(RoamingHub  Hub,
                                                                String      RoamingNetworkId,
                                                                String      Id)
+
+            => AddedParty(Hub, RoamingNetworkId, nameof(ChargingStationOperator), Id);
+
+        /// <summary>
+        /// The party of the given type and identification, with keys of its own, added to the given roaming network of
+        /// the given hub, once it signed with its identity key, as above.
+        /// </summary>
+        internal static RoamingNetworkPartyAddition AddedParty(RoamingHub  Hub,
+                                                               String      RoamingNetworkId,
+                                                               String      EntityType,
+                                                               String      Id)
         {
 
             var identityKey  = NewKey(COSECurve.P521);
             var asked        = Hub.AddParty(RoamingNetwork_Id.Parse(RoamingNetworkId),
-                                            nameof(ChargingStationOperator),
+                                            EntityType,
                                             new JObject(new JProperty("@id",           Id),
                                                         new JProperty("signingKeys",   new JArray(POIPublicKey.From(NewKey(COSECurve.P256)).ToJSON())),
                                                         new JProperty("identityKeys",  new JArray(POIPublicKey.From(identityKey).ToJSON()))));
@@ -820,6 +831,131 @@ namespace cloud.charging.open.RoamingHub.Tests
                 Assert.That(served["legislation"]?.Value<String>(),                            Is.EqualTo("CRA"));
                 Assert.That(served["statedBy"]?.Value<String>(),                               Is.EqualTo("roamingNetworkOperator"));
                 Assert.That(bodies.Select(entry => entry["@id"]?.Value<String>()),             Is.EqualTo(new[] { "BSI", "PTB" }));
+
+            });
+
+        }
+
+        #endregion
+
+        #region TheHubAddsCalibrationLaboratoriesAndStatesTheirAccreditations()
+
+        /// <summary>
+        /// A calibration laboratory is a party with keys: the hub adds it as the roaming network operator once its identity
+        /// key signed. Its accreditations are the roaming network operator's, which vets it (SPECIFICATION.md of WWCP POI,
+        /// 4.1): the hub states them, all of them at once, and ends or removes one the same way; the laboratory can not,
+        /// and no other laboratory holds one of them as well, whatever the case of its letters.
+        /// </summary>
+        [Test]
+        public async Task TheHubAddsCalibrationLaboratoriesAndStatesTheirAccreditations()
+        {
+
+            using var anybody      = Anonymous();
+            using var admin        = await SignedIn();
+
+            Assert.That((await Post(admin, QA())).StatusCode, Is.EqualTo(HttpStatusCode.Created));
+
+            var labKey             = NewKey(COSECurve.P256);
+            var labIdentity        = NewKey(COSECurve.P521);
+
+            // EM-LAB over HTTP, added once it signed the change set with its identity key; OTHER-LAB directly.
+            var asked              = await Post(admin,
+                                                new JObject(new JProperty("@id",           "EM-LAB"),
+                                                            new JProperty("name",          new JObject(new JProperty("en", "EM calibration laboratory"))),
+                                                            new JProperty("signingKeys",   new JArray(POIPublicKey.From(labKey).     ToJSON())),
+                                                            new JProperty("identityKeys",  new JArray(POIPublicKey.From(labIdentity).ToJSON()))),
+                                                $"{NewPath}/QA/CLs");
+
+            var askedText          = await asked.Content.ReadAsStringAsync();
+            var askedJSON          = JObject.Load(new Newtonsoft.Json.JsonTextReader(new StringReader(askedText)) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None });
+
+            Assert.That(asked.StatusCode, Is.EqualTo(HttpStatusCode.Accepted), askedText);
+            Assert.That(RoamingNetworkChangeSet.TryParse((JObject) askedJSON["changeSet"]!, out var changeSet, out var error), Is.True, error);
+
+            var proof              = changeSet!.Sign(labIdentity, POIPublicKey.From(labIdentity).Id, COSEAlgorithm.ES512).Signatures[^1];
+            var signed             = JObject.Parse(await (await Post(anybody,
+                                                                     new JObject(new JProperty("signatures", new JArray(proof.ToJSON()))),
+                                                                     $"poi/RNs/QA/history/changeSets/pending/{changeSet.Id}/signatures")).Content.ReadAsStringAsync());
+
+            var other              = AddedParty(RoamingHub, "QA", nameof(CalibrationLaboratory), "OTHER-LAB");
+            var withoutKeys        = await Post(admin, new JObject(new JProperty("@id", "NO-KEYS")), $"{NewPath}/QA/CLs");
+
+            static JObject Accreditation(String Body, String Number, String Until = "2030-02-28T23:59:59.999Z", String ItemType = "EnergyMeter")
+                => new (new JProperty("accreditationBody",  Body),
+                        new JProperty("number",             Number),
+                        new JProperty("standard",           "ISO/IEC 17025:2017"),
+                        new JProperty("itemTypes",          new JArray(ItemType)),
+                        new JProperty("validFrom",          "2025-03-01T00:00:00.000Z"),
+                        new JProperty("validUntil",         Until));
+
+            Task<HttpResponseMessage> Put(HttpClient HTTP, String Laboratory, params JObject[] Accreditations)
+                => HTTP.PutAsync($"{NewPath}/QA/CLs/{Laboratory}/accreditations", new StringContent(new JArray(Accreditations).ToString(), Encoding.UTF8, "application/json"));
+
+            // Its timestamps the text they are written as.
+            JArray? AccreditationsOf(String Laboratory)
+                => JObject.Load(new Newtonsoft.Json.JsonTextReader(new StringReader(anybody.GetStringAsync($"poi/RNs/QA/CLs/{Laboratory}").Result)) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None })["accreditations"] as JArray;
+
+            var accredited         = await Put(admin,   "EM-LAB",    Accreditation("DAkkS", "D-K-12345-01-00"));
+            var accreditedText     = await accredited.Content.ReadAsStringAsync();
+            var afterAccredited    = AccreditationsOf("EM-LAB");
+
+            var again              = await Put(admin,   "em-lab",    Accreditation("DAkkS", "D-K-12345-01-00"));
+            var heldByOther        = await Put(admin,   "OTHER-LAB", Accreditation("dakks", "d-k-12345-01-00"));
+            var heldByOtherText    = await heldByOther.Content.ReadAsStringAsync();
+            var twice              = await Put(admin,   "EM-LAB",    Accreditation("DAkkS", "D-K-1"), Accreditation("DAkkS", "D-K-1"));
+            var unknownItem        = await Put(admin,   "EM-LAB",    Accreditation("DAkkS", "D-K-2", ItemType: "Toaster"));
+            var noLaboratory       = await Put(admin,   "NOBODY",    Accreditation("DAkkS", "D-K-3"));
+            var noArray            = await admin.PutAsync($"{NewPath}/QA/CLs/EM-LAB/accreditations", new StringContent("{}", Encoding.UTF8, "application/json"));
+            var byAnybody          = await Put(anybody, "EM-LAB",    Accreditation("DAkkS", "D-K-4"));
+
+            // The laboratory itself can not state them.
+            var byItself           = await Commit(anybody, Head().CreateChangeSet([ RoamingNetworkChange.UpdateProperty(Head().CalibrationLaboratories.Single(laboratory => laboratory.Id.ToString() == "EM-LAB"),
+                                                                                                                      "accreditations",
+                                                                                                                      null,
+                                                                                                                      new JArray(Accreditation("DAkkS", "D-K-99999-01-00"))) ]).
+                                                                  Sign(labKey, POIPublicKey.From(labKey).Id, COSEAlgorithm.ES256));
+
+            // Ended: kept, valid until it ended; removed: none left.
+            var ended              = await Put(admin,   "EM-LAB",    Accreditation("DAkkS", "D-K-12345-01-00", Until: "2026-06-30T23:59:59.999Z"));
+            var afterEnded         = AccreditationsOf("EM-LAB");
+            var removed            = await Put(admin,   "EM-LAB");
+            var removedText        = await removed.Content.ReadAsStringAsync();
+            var afterRemoved       = AccreditationsOf("EM-LAB");
+            var nothingToRemove    = await Put(admin,   "EM-LAB");
+
+            // Removed, another laboratory may hold it.
+            var nowOther           = await Put(admin,   "OTHER-LAB", Accreditation("DAkkS", "D-K-12345-01-00"));
+
+            var laboratories       = JArray.Parse(await anybody.GetStringAsync("poi/RNs/QA/CLs"));
+
+            Assert.Multiple(() => {
+
+                Assert.That(signed["status"]?.Value<String>(),                                Is.EqualTo("committed"), signed.ToString());
+                Assert.That(other.Status,                                                     Is.EqualTo(RoamingNetworkPartyStatus.Added), other.Message);
+                Assert.That(withoutKeys.StatusCode,                                           Is.EqualTo(HttpStatusCode.BadRequest));
+                Assert.That(laboratories.Select(entry => entry["@id"]?.Value<String>()),      Is.EquivalentTo(new[] { "EM-LAB", "OTHER-LAB" }));
+
+                Assert.That(accredited.StatusCode,                                            Is.EqualTo(HttpStatusCode.Created), accreditedText);
+                Assert.That(accreditedText,                                                   Does.Contain("has one accreditation now"));
+                Assert.That(afterAccredited?.Select(entry => entry["number"]?.Value<String>()),  Is.EqualTo(new[] { "D-K-12345-01-00" }));
+
+                Assert.That(again.StatusCode,                                                 Is.EqualTo(HttpStatusCode.Conflict));
+                Assert.That(heldByOther.StatusCode,                                           Is.EqualTo(HttpStatusCode.Conflict), heldByOtherText);
+                Assert.That(heldByOtherText,                                                  Does.Contain("is held by the calibration laboratory 'EM-LAB'"));
+                Assert.That(twice.StatusCode,                                                 Is.EqualTo(HttpStatusCode.BadRequest));
+                Assert.That(unknownItem.StatusCode,                                           Is.EqualTo(HttpStatusCode.BadRequest));
+                Assert.That(noLaboratory.StatusCode,                                          Is.EqualTo(HttpStatusCode.NotFound));
+                Assert.That(noArray.StatusCode,                                               Is.EqualTo(HttpStatusCode.BadRequest));
+                Assert.That(byAnybody.StatusCode,                                             Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden));
+                Assert.That(byItself.StatusCode,                                              Is.Not.EqualTo(HttpStatusCode.Created), byItself.Text);
+
+                Assert.That(ended.StatusCode,                                                 Is.EqualTo(HttpStatusCode.Created));
+                Assert.That(afterEnded?.Single()["validUntil"]?.Value<String>(),              Does.StartWith("2026-06-30T23:59:59"));
+                Assert.That(removed.StatusCode,                                               Is.EqualTo(HttpStatusCode.Created), removedText);
+                Assert.That(removedText,                                                      Does.Contain("has no accreditations now"));
+                Assert.That(afterRemoved,                                                     Is.Null.Or.Empty);
+                Assert.That(nothingToRemove.StatusCode,                                       Is.EqualTo(HttpStatusCode.Conflict));
+                Assert.That(nowOther.StatusCode,                                              Is.EqualTo(HttpStatusCode.Created));
 
             });
 

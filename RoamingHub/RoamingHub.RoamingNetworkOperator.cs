@@ -1231,7 +1231,7 @@ namespace cloud.charging.open.RoamingHub
         /// <summary>
         /// Not added yet: signed by this hub as the roaming network operator, its change set waits for the signatures of
         /// the identity keys of the party, as the proof that it holds them (SPECIFICATION.md of WWCP POI, sections 4.1 and
-        /// 4.2), and is committed once they came.
+        /// 4.2), or of the other holders of the keys of the operator, and is committed once they came.
         /// </summary>
         Pending,
 
@@ -1302,7 +1302,8 @@ namespace cloud.charging.open.RoamingHub
             { "CSMs",  nameof(ChargingStationManufacturer) },
             { "EMMs",  nameof(EnergyMeterManufacturer)     },
             { "TSMs",  nameof(TransparencySoftwareManufacturer) },
-            { "CABs",  nameof(ConformityAssessmentBody) }
+            { "CABs",  nameof(ConformityAssessmentBody) },
+            { "CLs",   nameof(CalibrationLaboratory) }
         };
 
         /// <summary>
@@ -1553,6 +1554,140 @@ namespace cloud.charging.open.RoamingHub
                             result.Commit);
 
             }
+
+        }
+
+        #endregion
+
+        #region SetAccreditations(RoamingNetworkId, CalibrationLaboratoryId, JSON)
+
+        /// <summary>
+        /// The accreditations of a calibration laboratory of a roaming network this hub operates, all of them, in the place
+        /// of those it has: what it is accredited for, by which accreditation body, under which number, for which types of
+        /// items, from when until when. They are the roaming network operator's, which vets the laboratory against the
+        /// register of the accreditation body, also once the laboratory has keys (SPECIFICATION.md of WWCP POI, 4.1).
+        /// Signed by this hub as the roaming network operator: committed at once, or waiting for the other holders of its
+        /// keys where the roaming network takes more of them.
+        /// </summary>
+        /// <remarks>
+        /// An accreditation ended keeps its place with a validUntil before now: the certificates signed while it held stay
+        /// valid. One removed is gone, and so are they, as their code names no accreditation any more.
+        /// </remarks>
+        /// <param name="RoamingNetworkId">The roaming network.</param>
+        /// <param name="CalibrationLaboratoryId">The calibration laboratory.</param>
+        /// <param name="JSON">Its accreditations, as POI 3 writes them; none removes them.</param>
+        public RoamingNetworkPartyAddition SetAccreditations(RoamingNetwork_Id  RoamingNetworkId,
+                                                             String             CalibrationLaboratoryId,
+                                                             JArray             JSON)
+
+            => ToldToTheOthers(RoamingNetworkId, SetAccreditationsHere(RoamingNetworkId, CalibrationLaboratoryId, JSON));
+
+        private RoamingNetworkPartyAddition SetAccreditationsHere(RoamingNetwork_Id  RoamingNetworkId,
+                                                                  String             CalibrationLaboratoryId,
+                                                                  JArray             JSON)
+        {
+
+            lock (networkOperatorLock)
+            {
+
+                if (!POI.TryGetRoamingNetworkHistory(RoamingNetworkId, out var history))
+                    return new (RoamingNetworkPartyStatus.UnknownRoamingNetwork, $"This hub serves no roaming network '{RoamingNetworkId}'.");
+
+                var network = history.Head.RoamingNetwork;
+
+                if (NetworkOperator.SigningKeyIdIn(network) is null)
+                    return new (RoamingNetworkPartyStatus.NotOperatedHere,
+                                $"The roaming network '{RoamingNetworkId}' is operated by " +
+                                (network.Operator is not null ? $"'{network.Operator.Id}'" : "nobody") +
+                                $", and this hub, '{NetworkOperator.Id}', holds no key of it: its operator states the accreditations of its calibration laboratories.");
+
+                if (!CalibrationLaboratory_Id.TryParse(CalibrationLaboratoryId, out var laboratoryId) ||
+                    !network.TryGetCalibrationLaboratoryById(laboratoryId, out var laboratory))
+                {
+                    return new (RoamingNetworkPartyStatus.UnknownRoamingNetwork, $"The roaming network '{RoamingNetworkId}' has no calibration laboratory '{CalibrationLaboratoryId}'.");
+                }
+
+                #region Its accreditations: each readable, none twice, none of another laboratory
+
+                var accreditations = new List<Accreditation>();
+
+                for (var index = 0; index < JSON.Count; index++)
+                {
+
+                    if (JSON[index] is not JObject accreditationJSON)
+                        return Invalid($"The accreditation {index + 1} of the calibration laboratory '{laboratory.Id}' must be a JSON object!");
+
+                    if (!Accreditation.TryParse(accreditationJSON, out var accreditation, out var parseError))
+                        return Invalid($"The accreditation {index + 1} of the calibration laboratory '{laboratory.Id}' can not be read: {parseError}");
+
+                    accreditations.Add(accreditation);
+
+                }
+
+                if (Accreditation.Duplicate(accreditations) is Accreditation twice)
+                    return Invalid($"The calibration laboratory '{laboratory.Id}' can not hold the accreditation '{twice.Number}' of '{twice.AccreditationBody}' twice!");
+
+                foreach (var other in network.CalibrationLaboratories)
+                {
+
+                    if (other.Id == laboratory.Id)
+                        continue;
+
+                    foreach (var accreditation in accreditations)
+                        if (other.Accreditations.Any(held => held.SameAs(accreditation)))
+                            return new (RoamingNetworkPartyStatus.Exists,
+                                        $"The accreditation '{accreditation.Number}' of '{accreditation.AccreditationBody}' is held by the calibration laboratory '{other.Id}' of the roaming network '{RoamingNetworkId}' already.");
+
+                }
+
+                #endregion
+
+                var oldValue = laboratory.ToJSON(Embedded: true)[CalibrationLaboratory.PropertyKeys.Accreditations] ?? JValue.CreateNull();
+                var newValue = new JArray(accreditations.Select(accreditation => accreditation.ToJSON()));
+
+                if (accreditations.Count == 0 ? oldValue.Type == JTokenType.Null : JToken.DeepEquals(oldValue, newValue))
+                    return new (RoamingNetworkPartyStatus.Exists, $"The calibration laboratory '{laboratory.Id}' has these accreditations already.");
+
+                RoamingNetworkChangeSet changeSet;
+
+                try
+                {
+                    changeSet = SignedAsItsOperator(
+                                    network,
+                                    network.CreateChangeSet(
+                                        [ accreditations.Count == 0
+                                              ? RoamingNetworkChange.RemoveProperty(laboratory, CalibrationLaboratory.PropertyKeys.Accreditations, oldValue)
+                                              : RoamingNetworkChange.UpdateProperty(laboratory, CalibrationLaboratory.PropertyKeys.Accreditations, oldValue, newValue) ],
+                                        Description: new ImmutableI18NString(I18NString.Create(Languages.en, $"The accreditations of the calibration laboratory '{laboratory.Id}', stated by its roaming network operator '{network.Operator!.Id}'."))
+                                    )
+                                );
+                }
+                catch (Exception e)
+                {
+                    return Invalid($"The accreditations of the calibration laboratory '{laboratory.Id}' can not be changed: {e.Message}");
+                }
+
+                var result = history.CoSign(changeSet);
+
+                if (result.Status == RoamingNetworkCoSigningStatus.Pending)
+                    return new (RoamingNetworkPartyStatus.Pending,
+                                $"The accreditations of the calibration laboratory '{laboratory.Id}' change once the other holders of the keys of the roaming network operator signed the change set '{changeSet.Id}'. " +
+                                "Signed by this hub, it waits until then.",
+                                ChangeSet:  result.ChangeSet ?? changeSet,
+                                Missing:    result.Missing);
+
+                if (!result.IsCommitted || result.Commit is null)
+                    return new (RoamingNetworkPartyStatus.Refused, $"The accreditations of the calibration laboratory '{laboratory.Id}' were not changed: {result.ErrorResponse}");
+
+                return new (RoamingNetworkPartyStatus.Added,
+                            $"The calibration laboratory '{laboratory.Id}' of the roaming network '{RoamingNetworkId}' has {(accreditations.Count == 0 ? "no accreditations" : accreditations.Count == 1 ? "one accreditation" : $"{accreditations.Count} accreditations")} now, " +
+                            $"at revision {result.Commit.Revision}, commit {result.Commit.Id}.",
+                            result.Commit);
+
+            }
+
+            static RoamingNetworkPartyAddition Invalid(String Message)
+                => new (RoamingNetworkPartyStatus.Invalid, Message);
 
         }
 

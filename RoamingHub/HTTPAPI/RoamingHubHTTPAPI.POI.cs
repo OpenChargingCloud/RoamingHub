@@ -84,6 +84,7 @@ namespace cloud.charging.open.RoamingHub
             AddHandler(HTTPPath.Root + "v1/poi/RNs/{roamingNetworkId}/{parties}",           PostParty,                  HTTPMethod.POST);
             // Variable as the path of a party, which a literal segment would hide.
             AddHandler(HTTPPath.Root + "v1/poi/RNs/{roamingNetworkId}/{parties}/{partyId}/{children}", PostCertificate, HTTPMethod.POST);
+            AddHandler(HTTPPath.Root + "v1/poi/RNs/{roamingNetworkId}/{parties}/{partyId}/{children}", PutAccreditations, HTTPMethod.PUT);
 
         }
 
@@ -882,12 +883,104 @@ namespace cloud.charging.open.RoamingHub
 
         #endregion
 
+        #region (private) PutAccreditations(Request)
+
+        /// <summary>
+        /// PUT /api/v1/poi/RNs/{roamingNetworkId}/CLs/{calibrationLaboratoryId}/accreditations with the accreditations of a
+        /// calibration laboratory, all of them, as POI 3 writes them, [{"accreditationBody", "number", "standard",
+        /// "itemTypes", "validFrom", "validUntil", "scope"?, "scopeURL"?}, ...], none removing them: in the place of
+        /// those it has, stated by this hub as the roaming network operator (SPECIFICATION.md of WWCP POI, 4.1).
+        /// </summary>
+        /// <remarks>
+        /// 201 with the commit; 202 with the change set where it waits for the other holders of the keys of the roaming
+        /// network operator, {message, status: "pending", changeSetId, changeSet, missing}; 400 where an accreditation is
+        /// invalid or given twice, 404 where there is no such roaming network or laboratory, 403 where another roaming
+        /// network operator operates it, 409 where another laboratory holds an accreditation or the laboratory has these
+        /// already, 422 where its history refused the commit.
+        /// </remarks>
+        private Task<HTTPResponse> PutAccreditations(HTTPRequest Request)
+        {
+
+            if (!TryAuthorize(Request, Permission.Edit(HubAccess.POI), true, out var user, out var refused))
+                return Task.FromResult(refused);
+
+            var parameters = Request.ParsedURLParameters;
+
+            if (parameters.Length < 4 || parameters[1] != "CLs" || parameters[3] != "accreditations" || !RoamingNetwork_Id.TryParse(parameters[0], out var roamingNetworkId))
+                return Task.FromResult(ErrorJSON(Request, HTTPStatusCode.NotFound, "Accreditations are put at .../RNs/{roamingNetworkId}/CLs/{calibrationLaboratoryId}/accreditations."));
+
+            JArray json;
+
+            try
+            {
+                // Its timestamps the text they are written as, which an accreditation reads.
+                json = JArray.Load(new Newtonsoft.Json.JsonTextReader(new StringReader(Request.HTTPBodyAsUTF8String ?? "")) { DateParseHandling = Newtonsoft.Json.DateParseHandling.None });
+            }
+            catch (Exception e)
+            {
+                return Task.FromResult(ErrorJSON(Request, HTTPStatusCode.BadRequest, $"The request body must be a JSON array of accreditations: {e.Message}"));
+            }
+
+            var result = RoamingHub.SetAccreditations(roamingNetworkId, parameters[2], json);
+
+            // Waiting for the other holders of the keys of the roaming network operator.
+            if (result.Status == RoamingNetworkPartyStatus.Pending && result.ChangeSet is not null)
+            {
+
+                Log.Notice($"'{user.Id}' stated {json.Count} accreditation(s) of the calibration laboratory '{parameters[2]}' of the roaming network '{roamingNetworkId}', signed by this hub, '{RoamingHub.NetworkOperator.Id}': " +
+                           $"the change set '{result.ChangeSet.Id}' waits for the other holders of the keys of the roaming network operator.",
+                           "poi", "web", "security");
+
+                return Task.FromResult(
+                           JSONResponse(Request,
+                                        HTTPStatusCode.Accepted,
+                                        new JObject(
+                                            new JProperty("message",      result.Message),
+                                            new JProperty("status",       "pending"),
+                                            new JProperty("changeSetId",  result.ChangeSet.Id.ToString()),
+                                            new JProperty("changeSet",    result.ChangeSet.ToJSON()),
+                                            new JProperty("missing",      new JArray(result.Missing ?? []))
+                                        ))
+                       );
+
+            }
+
+            if (!result.Success || result.Commit is null)
+                return Task.FromResult(
+                           ErrorJSON(Request,
+                                     result.Status switch {
+                                         RoamingNetworkPartyStatus.UnknownRoamingNetwork  => HTTPStatusCode.NotFound,
+                                         RoamingNetworkPartyStatus.NotOperatedHere        => HTTPStatusCode.Forbidden,
+                                         RoamingNetworkPartyStatus.Exists                 => HTTPStatusCode.Conflict,
+                                         RoamingNetworkPartyStatus.Refused                => HTTPStatusCode.UnprocessableEntity,
+                                         _                                                => HTTPStatusCode.BadRequest
+                                     },
+                                     result.Message)
+                       );
+
+            Log.Notice($"'{user.Id}' stated {json.Count} accreditation(s) of the calibration laboratory '{parameters[2]}' of the roaming network '{roamingNetworkId}', signed by this hub, '{RoamingHub.NetworkOperator.Id}'.",
+                       "poi", "web", "security");
+
+            return Task.FromResult(
+                       JSONResponse(Request,
+                                    HTTPStatusCode.Created,
+                                    new JObject(
+                                        new JProperty("message",   result.Message),
+                                        new JProperty("revision",  result.Commit.Revision),
+                                        new JProperty("commitId",  result.Commit.Id.ToString())
+                                    ))
+                   );
+
+        }
+
+        #endregion
+
         #region (private) PostParty(Request)
 
         /// <summary>
-        /// POST /api/v1/poi/RNs/{roamingNetworkId}/{CSOs | EMPs | GOs | POs | CSMs | EMMs | TSMs | CABs}, the path the POI
-        /// API lists them at, with the party as POI 3 writes it, {"@id", "name"?, ..., "signingKeys", "identityKeys"}, its
-        /// public keys: add it to a roaming network this hub operates, signed by this hub.
+        /// POST /api/v1/poi/RNs/{roamingNetworkId}/{CSOs | EMPs | GOs | POs | CSMs | EMMs | TSMs | CABs | CLs}, the path
+        /// the POI API lists them at, with the party as POI 3 writes it, {"@id", "name"?, ..., "signingKeys",
+        /// "identityKeys"}, its public keys: add it to a roaming network this hub operates, signed by this hub.
         /// </summary>
         /// <remarks>
         /// 202 with the change set that adds it, waiting for the signatures of its identity keys, as the proof that it
