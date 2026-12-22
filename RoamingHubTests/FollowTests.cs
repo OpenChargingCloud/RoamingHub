@@ -1429,6 +1429,10 @@ namespace cloud.charging.open.RoamingHub.Tests
 
             var signedByItself = SignedBySecond(pushedAfterLook!);
 
+            // Its signature goes to the hub making the roaming network, which refuses one of a commit it does not know: the
+            // branch is pushed there in the background, so wait until it arrived.
+            Assert.That(await Until(() => qa.TryGetCommit(pushedTip, out _)),  Is.True, "the pushed branch did not reach the hub making the roaming network");
+
             // Told to, it signs it.
             var told         = await second.SignCommitAsHolder(id);
 
