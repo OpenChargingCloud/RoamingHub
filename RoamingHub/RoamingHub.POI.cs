@@ -838,7 +838,7 @@ namespace cloud.charging.open.RoamingHub
         #endregion
 
 
-        #region (private) WhyPOIServerRefused(Server, Certificate, Chain, PolicyErrors)
+        #region (private) WhyPOIServerRefused(Server, Certificate, Chain, PolicyErrors, Anchor = null)
 
         /// <summary>
         /// Why not to go ahead with a connection to another hub that showed this certificate, or null to go ahead: as
@@ -855,10 +855,12 @@ namespace cloud.charging.open.RoamingHub
         /// <param name="Certificate">The certificate it showed.</param>
         /// <param name="Chain">The chain this machine built for it.</param>
         /// <param name="PolicyErrors">What the handshake found wrong with it.</param>
+        /// <param name="Anchor">Where to keep the root of the certificate store the hub is believed through, for a connection that is let go of once that root no longer vouches for it; null for a connection nobody asks again.</param>
         private String? WhyPOIServerRefused(String            Server,
                                             X509Certificate?  Certificate,
                                             X509Chain?        Chain,
-                                            SslPolicyErrors   PolicyErrors)
+                                            SslPolicyErrors   PolicyErrors,
+                                            PeerAnchor?       Anchor   = null)
         {
 
             var judgement = JudgeServer(POICertificateUsage,
@@ -871,9 +873,17 @@ namespace cloud.charging.open.RoamingHub
                                         PolicyErrors:  PolicyErrors,
                                         Evidence:      false);
 
-            return judgement.Accepted
+            if (Anchor is not null)
+                Anchor.Root = judgement.Accepted && judgement.AnchoredBy is not null ? judgement.RootFingerprint : null;
+
+            if (!judgement.Accepted)
+                return $"The hub {Server}: {WhyRefused(judgement)}";
+
+            // Kept first and asked then: where the root went during this handshake, whoever was told of that may have
+            // looked before it was kept.
+            return VouchesForPOI(Anchor?.Root)
                        ? null
-                       : $"The hub {Server}: {WhyRefused(judgement)}";
+                       : $"The hub {Server}: the root '{judgement.AnchoredBy}' it was believed through no longer vouches for it.";
 
         }
 
@@ -889,6 +899,9 @@ namespace cloud.charging.open.RoamingHub
 
             // Before the roaming networks they publish.
             await DisposeDatexIIAsync();
+
+            // Before the peers it would connect anew.
+            await StopWatchingPOIRoots();
 
             // Before the stores of the copies are let go of.
             await StopFollowing();

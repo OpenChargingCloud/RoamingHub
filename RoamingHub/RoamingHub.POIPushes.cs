@@ -409,16 +409,21 @@ namespace cloud.charging.open.RoamingHub
 
         #endregion
 
-        #region (private) RenewPeersAt(Server)
+        #region (private) RenewPeersAt(Server) / RenewPeers(Which)
 
         /// <summary>
         /// Open the connections to the copies at the given server anew, so that they show the token set for it now.
         /// </summary>
-        private async Task RenewPeersAt(String Server)
-        {
+        private Task RenewPeersAt(String Server)
 
-            Boolean IsAt(String At)
-                => At.TrimEnd('/').StartsWith(Server + "/RNs/", StringComparison.OrdinalIgnoreCase);
+            => RenewPeers((at, _) => at.TrimEnd('/').StartsWith(Server + "/RNs/", StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
+        /// Open the given connections to the copies at other servers anew.
+        /// </summary>
+        /// <param name="Which">Which of them, by where they lead, ~/RNs/{RN_Id}, and their peer.</param>
+        private async Task RenewPeers(Func<String, RoamingNetworkPeer, Boolean> Which)
+        {
 
             foreach (var network in FollowedRoamingNetworks)
             {
@@ -432,7 +437,7 @@ namespace cloud.charging.open.RoamingHub
                 {
 
                     if (network.Peer is RoamingNetworkPeer primary &&
-                        IsAt(network.URL.ToString())               &&
+                        Which(network.URL.ToString(), primary)     &&
                         TryGetHistoryWebSocketURL(network.URL, out var primaryURL))
                     {
                         started       = NewPeer(network, primaryURL, network.Copy ?? primary.History, network.Pushes, network.URL.ToString());
@@ -442,7 +447,7 @@ namespace cloud.charging.open.RoamingHub
 
                     lock (network.Others)
                         foreach (var (text, peer) in network.Others.ToArray())
-                            if (IsAt(text))
+                            if (Which(text, peer))
                             {
                                 network.Others.Remove(text);
                                 gone.Add(peer);

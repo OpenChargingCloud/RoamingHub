@@ -804,7 +804,10 @@ revoked is asked online for at most three seconds: what is revoked is refused,
 what could not be asked in time is not held against it (POI3-ISSUES.md S30).
 A refused hub, and one showing another certificate than before, is written
 into the log, tagged `poi` and `certificates`, and a roaming network followed
-there says why in what went wrong last.
+there says why in what went wrong last. A root deleted, switched off, or no
+longer kept for `poi` takes the connections believed through it along: the
+WebSocket is closed and opened anew, and nothing more is asked over a
+connection made before, so the other hub is judged again at once.
 
 A hub holding keys of the operator of a roaming network **signs a commit of
 it when told to**, whether it follows the roaming network or made it:

@@ -416,6 +416,9 @@ namespace cloud.charging.open.RoamingHub
             // Public, beside the web interface: see RoamingHub.POI.cs.
             BuildPOI(configuration.POI);
 
+            // A root that goes takes the connections that were believed through it along: see RoamingHub.POIRoots.cs.
+            WatchPOIRoots();
+
             #endregion
 
             #region The roaming networks published as DATEX II, below "/datex2" and to the Mobilithek

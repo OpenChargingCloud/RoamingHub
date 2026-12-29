@@ -1177,6 +1177,7 @@ namespace cloud.charging.open.RoamingHub
             String? lastError  = null;
             String? refused    = null;
             String? tokenAt    = null;
+            var     anchor     = new PeerAnchor();
 
             RoamingNetwork? Head()
                 => Network.History?.Head.RoamingNetwork;
@@ -1229,7 +1230,7 @@ namespace cloud.charging.open.RoamingHub
                                                                                        options.SetRequestHeader("Authorization", "Bearer " + token.Token);
 
                                                                                    options.RemoteCertificateValidationCallback = (sender, certificate, chain, policyErrors) => {
-                                                                                       var why = WhyPOIServerRefused(WebSocketURL.IdnHost, certificate, chain, policyErrors);
+                                                                                       var why = WhyPOIServerRefused(WebSocketURL.IdnHost, certificate, chain, policyErrors, anchor);
                                                                                        Volatile.Write(ref refused, why);
                                                                                        return why is null;
                                                                                    };
@@ -1237,6 +1238,9 @@ namespace cloud.charging.open.RoamingHub
                                                                                }
 
                                               });
+
+            // What it is believed through, asked when the certificate store changes: see RoamingHub.POIRoots.cs.
+            peerAnchors.Add(peer, anchor);
 
             peer.OnHistoryReplaced += (_, oldHistory, newHistory) => {
 

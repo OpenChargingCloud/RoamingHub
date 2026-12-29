@@ -19,6 +19,7 @@
 
 using System.Net.Sockets;
 using System.Numerics;
+using System.Reflection;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -310,7 +311,7 @@ namespace cloud.charging.open.RoamingHub.Tests
 
         #endregion
 
-        #region (private) Judgement() / Error()
+        #region (private) Judgement() / Error() / IsConnected() / Peer()
 
         /// <summary>
         /// How the hub judged the other hub last.
@@ -326,6 +327,21 @@ namespace cloud.charging.open.RoamingHub.Tests
         private String? Error()
 
             => RoamingHub.FollowedRoamingNetworks.SingleOrDefault()?.Error;
+
+        /// <summary>
+        /// Whether the WebSocket of the roaming network followed is open.
+        /// </summary>
+        private Boolean IsConnected()
+
+            => RoamingHub.FollowedRoamingNetworks.SingleOrDefault()?.IsConnected == true;
+
+        /// <summary>
+        /// The peer the roaming network is followed with, which is nobody's but the hub's own.
+        /// </summary>
+        private Object? Peer()
+
+            => typeof(FollowedRoamingNetwork).GetProperty("Peer", BindingFlags.Instance | BindingFlags.NonPublic)!.
+                                              GetValue(RoamingHub.FollowedRoamingNetworks.Single());
 
         #endregion
 
@@ -420,6 +436,120 @@ namespace cloud.charging.open.RoamingHub.Tests
             Assert.Multiple(() => {
                 Assert.That(pending,              Is.Null, "The hub asked a hub nothing it trusts for \"poi\" vouches for.");
                 Assert.That(judgement?.Outcome,   Is.EqualTo("untrusted"));
+            });
+
+        }
+
+        #endregion
+
+        #region AConnectionKeptIsUsedNoLongerOnceItsRootDoesNotVouch()
+
+        /// <summary>
+        /// The hub asked the other hub a moment ago, so its connection there is kept for the next question; the other
+        /// hub's root is then kept for "ocpi" alone: the next question does not go over the connection kept.
+        /// </summary>
+        [Test]
+        public async Task AConnectionKeptIsUsedNoLongerOnceItsRootDoesNotVouch()
+        {
+
+            using var root = Root();
+            var list       = lists.NewURL();
+            using var leaf = Leaf(root, list);
+
+            lists.Put(list, ListOf(root));
+
+            var (following, kept) = await Followed(leaf, root);
+
+            Assert.That(following.Status, Is.EqualTo(RoamingNetworkFollowingStatus.Synchronized), following.Message);
+            Assert.That(await RoamingHub.PendingChangeSetsOf(RoamingNetwork_Id.Parse("QA")), Is.Not.Null, "The hub did not ask the other hub what waits there.");
+
+            Assert.That(RoamingHub.Certificates.SetUsages(kept.Id, [ RoamingHub.OCPICertificateUsage ], out _, out var error), Is.True, error);
+
+            var pending    = await RoamingHub.PendingChangeSetsOf(RoamingNetwork_Id.Parse("QA"));
+            var judgement  = Judgement();
+
+            Assert.Multiple(() => {
+                Assert.That(pending,              Is.Null, "The hub asked over the connection kept from when the root vouched for the other hub.");
+                Assert.That(judgement?.Outcome,   Is.EqualTo("untrusted"));
+            });
+
+        }
+
+        #endregion
+
+        #region AHubIsFollowedNoLongerOnceItsRootDoesNotVouch()
+
+        /// <summary>
+        /// The roaming network followed over a WebSocket that is open, and the other hub's root then kept for "ocpi"
+        /// alone: the WebSocket is closed, the next one is not gone ahead with, and the roaming network followed says
+        /// why. Kept for "poi" again, the hub is followed again.
+        /// </summary>
+        [Test]
+        public async Task AHubIsFollowedNoLongerOnceItsRootDoesNotVouch()
+        {
+
+            using var root = Root();
+            var list       = lists.NewURL();
+            using var leaf = Leaf(root, list);
+
+            lists.Put(list, ListOf(root));
+
+            var (following, kept) = await Followed(leaf, root);
+
+            Assert.That(following.Status,  Is.EqualTo(RoamingNetworkFollowingStatus.Synchronized), following.Message);
+            Assert.That(IsConnected(),     Is.True);
+
+            Assert.That(RoamingHub.Certificates.SetUsages(kept.Id, [ RoamingHub.OCPICertificateUsage ], out _, out var error), Is.True, error);
+
+            Assert.That(() => !IsConnected() && Error()?.Contains("no root") == true,
+                        Is.True.After(20000, 50),
+                        "The WebSocket believed through a root that no longer vouches for it is still open, or nothing says why not.");
+
+            Assert.That(RoamingHub.Certificates.SetUsages(kept.Id, [ RoamingHub.POICertificateUsage ], out _, out error), Is.True, error);
+
+            Assert.That(IsConnected,
+                        Is.True.After(40000, 50),
+                        "The hub is not followed again, now that its root vouches for it again.");
+
+        }
+
+        #endregion
+
+        #region AHubIsFollowedOnWhereAnotherRootChanges()
+
+        /// <summary>
+        /// Another root coming into the store, told what it is for, and leaving it: the WebSocket of a hub whose own
+        /// root still vouches for it stays as it is.
+        /// </summary>
+        [Test]
+        public async Task AHubIsFollowedOnWhereAnotherRootChanges()
+        {
+
+            using var root   = Root();
+            using var other  = Root();
+            var list         = lists.NewURL();
+            using var leaf   = Leaf(root, list);
+
+            lists.Put(list, ListOf(root));
+
+            var (following, _) = await Followed(leaf, root);
+
+            Assert.That(following.Status, Is.EqualTo(RoamingNetworkFollowingStatus.Synchronized), following.Message);
+
+            var peer = Peer();
+
+            Assert.That(peer, Is.Not.Null);
+
+            Assert.That(RoamingHub.Certificates.Import(Encoding.ASCII.GetBytes(other.ExportCertificatePem()), CertificateKind.TLSRoot, null, null, [ RoamingHub.POICertificateUsage ], out var kept, out var error),
+                        Is.True, error);
+            Assert.That(RoamingHub.Certificates.SetUsages(kept!.Id, [ RoamingHub.OCPICertificateUsage ], out _, out error), Is.True, error);
+
+            // Long enough for a connection made anew to be another one.
+            await Task.Delay(1000);
+
+            Assert.Multiple(() => {
+                Assert.That(Peer(),         Is.SameAs(peer), "The connection was made anew, although nothing changed for it.");
+                Assert.That(IsConnected(),  Is.True);
             });
 
         }

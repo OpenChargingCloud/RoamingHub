@@ -334,7 +334,8 @@ namespace cloud.charging.open.RoamingHub
 
         /// <summary>
         /// The client asking other hubs of the holders of a roaming network and of what waits there: their certificates
-        /// judged for "poi" (<see cref="WhyPOIServerRefused"/>).
+        /// judged for "poi" (<see cref="WhyPOIServerRefused"/>), at the handshake only. It keeps its connections for a
+        /// while, so it is another one once the certificate store changed (<see cref="POIRootsChanged"/>).
         /// </summary>
         private HttpClient shareholderHTTP
 
