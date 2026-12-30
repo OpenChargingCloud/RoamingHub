@@ -274,6 +274,8 @@ namespace cloud.charging.open.RoamingHub.Tests
 
             var hub = await Started(NodeArguments.Parse([]), configuration);
 
+            Rations.HoldStill(hub);
+
             for (var guess = 1; guess <= 10; guess++)
                 using (await SignIn(hub, "nobody", $"Not-The-Password-{guess}", ("X-Forwarded-For", "192.0.2.7"), ("X-Forwarded-Proto", "https"))) { }
 
