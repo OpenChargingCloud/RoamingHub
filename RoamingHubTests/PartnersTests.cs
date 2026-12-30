@@ -448,6 +448,33 @@ namespace cloud.charging.open.RoamingHub.Tests
 
         #endregion
 
+        #region APartnerTheHubConnectsTo_IsNamedByItsParty()
+
+        /// <summary>
+        /// A partner the hub connects to does not say who it is: the connection
+        /// names its party, and that is who speaks OCPI over the line.
+        /// </summary>
+        [Test]
+        public void APartnerTheHubConnectsTo_IsNamedByItsParty()
+        {
+
+            hub = TestRoamingHubs.New(directory, TestRoamingHubs.Offline);
+
+            Assert.That(hub.Connections.TryAddConnection(I18NString.Create("A CPO"),
+                                                         URL.Parse("wss://cpo.example.org/hub"),
+                                                         "CPO", false, null, null,
+                                                         out var id, out var error,
+                                                         RemoteNodeId:  "DE-GEF",
+                                                         OCPIVersion:   "2.3.0"),
+                        Is.True, error);
+
+            Assert.That(RoamingHub.PartyOf(hub.Connections.Connections.Single(connection => connection.Id == id)),
+                        Is.EqualTo(new OCPIParty(Party_Idv3.Parse("DEGEF"), Role.CPO)));
+
+        }
+
+        #endregion
+
         #region (private) APartnerOnTheLine(Hub, Login, Version)
 
         /// <summary>

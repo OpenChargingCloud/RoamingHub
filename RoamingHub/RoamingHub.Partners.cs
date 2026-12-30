@@ -160,8 +160,8 @@ namespace cloud.charging.open.RoamingHub
             // the partner comes under: that is who speaks OCPI over the line,
             // see PartyOf.
             UseConnections(new ConnectionRules {
-                               Types                  = [ ConnectionType.CPO, ConnectionType.EMSP ],
-                               NamesTheNodeItLeadsTo  = true
+                               Types                = [ ConnectionType.CPO, ConnectionType.EMSP ],
+                               NamesWhoIsThereOver  = new HashSet<ConnectionUse> { ConnectionUse.OCPI }
                            },
                            $"hub@{Environment.MachineName}",
                            "ocpi");
